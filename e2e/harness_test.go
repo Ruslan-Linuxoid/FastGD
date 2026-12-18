@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -12,16 +11,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/config"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/meta"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/mounts"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/config"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 )
 
 const (
@@ -39,14 +37,14 @@ func daemonBin(t *testing.T) string {
 }
 
 type emu struct {
-	*emulator.Emulator
+	*driveemulator.Emulator
 
 	srv *httptest.Server
 }
 
 func startEmu(t *testing.T) *emu {
 	t.Helper()
-	e := emulator.New()
+	e := driveemulator.New(driveemulator.WithClock(fast))
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	return &emu{Emulator: e, srv: srv}
@@ -72,23 +70,12 @@ type daemon struct {
 
 	env     []string
 	readyIn time.Duration
-}
 
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
+	logLag time.Duration
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
+	helperLog string
 
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
+	readOnly bool
 }
 
 func newDaemon(t *testing.T, e *emu) *daemon {
@@ -101,17 +88,24 @@ func newDaemon(t *testing.T, e *emu) *daemon {
 func newDaemonIn(t *testing.T, e *emu, dir, clientID, token string) *daemon {
 	t.Helper()
 
-	d := &daemon{t: t, emu: e, dir: dir, mnt: config.MountFolder(dir, emulator.Email), cache: filepath.Join(dir, "cache")}
+	d := &daemon{t: t, emu: e, dir: dir, mnt: config.MountFolder(dir, driveemulator.Email), cache: filepath.Join(dir,
+		"cache")}
+	client := ""
+	if clientID != "" {
+		client = fmt.Sprintf("client_id_file = %q\n", clientID)
+	}
 	cfg := fmt.Sprintf(`mount_in = %q
 cache_dir = %q
 cache_size = "1G"
-client_id_file = %q
-token_file = %q
+%stoken_file = %q
 uid = %d
 gid = %d
 file_mode = "0644"
 dir_mode = "0755"
-`, d.dir, d.cache, clientID, token, testUID, testGID)
+places = %q
+places_moved = %q
+`, d.dir, d.cache, client, token, testUID, testGID, filepath.Join(dir, "helper", "places.json"),
+		filepath.Join(t.TempDir(), "places.moved"))
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -137,16 +131,18 @@ func (d *daemon) start() {
 	d.out = &syncBuffer{}
 	d.cmd = d.command()
 	d.cmd.Env = append(d.cmd.Env, "NOTIFY_SOCKET="+sock)
-	d.cmd.Stdout = d.out
-	d.cmd.Stderr = d.out
+	log, logged := daemonLog(d.t, lagged(d.out, d.logLag))
+	d.cmd.Stdout = log
+	d.cmd.Stderr = log
 	if err := d.cmd.Start(); err != nil {
+		logged()
 		d.t.Fatal(err)
 	}
 	d.done = make(chan struct{})
-	go func() {
-		_ = d.cmd.Wait()
-		close(d.done)
-	}()
+	if d.helperLog != "" {
+		go followHelper(d.helperLog, d.out, d.done)
+	}
+	go waitEnd(d.cmd, d.out, logged, d.done)
 	select {
 	case <-ready:
 		if !liveMount(d.mnt) {
@@ -174,9 +170,17 @@ func waitForReady(conn *net.UnixConn, ready chan<- struct{}) {
 }
 
 func (d *daemon) command() *exec.Cmd {
+	d.skipWithoutHooks()
 	cmd := exec.CommandContext(context.Background(), daemonBin(d.t), "run", "--config", filepath.Join(d.dir,
-		"config.toml"))
-	cmd.Env = append(os.Environ(), d.env...)
+		"config.toml"), "--write="+strconv.FormatBool(!d.readOnly))
+
+	var timers []string
+	if d.emu != nil {
+		timers = shortTimers()
+	}
+	helper, path := helperLog(d.t)
+	d.helperLog = path
+	cmd.Env = append(append(append(append(os.Environ(), timers...), d.env...), coverEnv(d.t)...), helper...)
 	if d.emu != nil {
 		cmd.Env = append(cmd.Env, "FASTGD_DRIVE_URL="+d.emu.srv.URL)
 	}
@@ -244,17 +248,8 @@ func (d *daemon) cleanup() {
 	}
 }
 
-func (d *daemon) path(p string) string {
-	if top, ok := strings.CutPrefix(p, "/"); ok {
-		return filepath.Join(d.mnt, top)
-	}
-	return filepath.Join(d.mnt, meta.MyDriveName, p)
-}
-
-func (d *daemon) myDrive() string { return filepath.Join(d.mnt, meta.MyDriveName) }
-
 func mounted(dir string) bool {
-	types, err := mounts.At(dir)
+	types, err := mounttable.At(dir)
 	return err == nil && len(types) > 0
 }
 

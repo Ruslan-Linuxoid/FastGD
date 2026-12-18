@@ -31,7 +31,7 @@ func TestRenameRemoveAndAttributes(t *testing.T) {
 	requireChangesOfAttributesAreNotKept(t, d, when)
 	requireLinksAndExtendedAttributesRefused(t, d)
 
-	waitFor(t, "Drive to follow", 20*time.Second, func() bool {
+	waitFor(t, "Drive to follow", func() bool {
 		r, _ := e.Get(report)
 		o, _ := e.Get(old)
 		dr, _ := e.Get(draft)

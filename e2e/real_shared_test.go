@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func TestRealRootOfTheMount(t *testing.T) {
@@ -61,7 +61,7 @@ func collection(t *testing.T, r *testenv.Real) (items, shortcuts int) {
 		}
 		for _, f := range page.Files {
 			items++
-			if f.MimeType == emulator.MimeShortcut {
+			if f.MimeType == driveemulator.MimeShortcut {
 				shortcuts++
 			}
 		}

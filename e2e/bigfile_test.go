@@ -21,7 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 const bigFileSize = 2 << 30
@@ -30,12 +30,31 @@ const bigFilePeak = 256 << 20
 
 const bigBlock = 1 << 20
 
-func startEmuOnDisk(t *testing.T) *emu {
+func startEmuOnDisk(t *testing.T, opts ...driveemulator.Option) *emu {
 	t.Helper()
-	e := emulator.New(emulator.KeepContentIn(t.TempDir()))
+	opts = append([]driveemulator.Option{driveemulator.KeepContentIn(diskDir(t)), driveemulator.WithClock(fast)}, opts...)
+	e := driveemulator.New(opts...)
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	return &emu{Emulator: e, srv: srv}
+}
+
+func diskDir(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv("FASTGD_E2E_DISK")
+	if root == "" {
+		return t.TempDir()
+	}
+	dir, err := os.MkdirTemp(root, strings.ReplaceAll(t.Name(), "/", "_")+"-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir
 }
 
 func (d *daemon) peak() int64 {

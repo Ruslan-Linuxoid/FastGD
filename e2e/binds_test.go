@@ -4,25 +4,27 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/mounts"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 )
 
-func (d *daemon) becomes(name string, uid, gid int) {
+func (d *daemon) becomesFastgd() {
 	d.t.Helper()
 	openPath(d.t, d.dir)
-	if err := os.Chown(d.dir, uid, gid); err != nil {
+	if err := os.Chown(d.dir, daemonUID, daemonGID); err != nil {
 		d.t.Fatal(err)
 	}
-	d.user = name
+	d.user = "fastgd"
 }
 
 func (d *daemon) mountCmd(args ...string) (string, error) {
@@ -36,7 +38,7 @@ func (d *daemon) mustMount(args ...string) string {
 	d.t.Helper()
 	out, err := d.mountCmd(args...)
 	if err != nil {
-		d.t.Fatalf("mount %s: %v\n%s\ndaemon log:\n%s", strings.Join(args, " "), err, out, d.out)
+		d.t.Fatalf("mount %s: %v\n%s\n%sdaemon log:\n%s", strings.Join(args, " "), err, out, d.mountState(args), d.out)
 	}
 	return out
 }
@@ -70,7 +72,7 @@ func places(t *testing.T, d *daemon) string {
 }
 
 func bound(dir string) bool {
-	types, err := mounts.At(dir)
+	types, err := mounttable.At(dir)
 	return err == nil && len(types) > 0 && types[len(types)-1] == "fuse.fastgd"
 }
 
@@ -93,19 +95,17 @@ func TestBindingsFollowTheirFolders(t *testing.T) {
 	d := newDaemon(t, e)
 	d.start()
 	at := places(t, d)
-	if out := d.mustMount("add", "My Drive/Work/Docs", at+"/docs"); !strings.Contains(out, "next start") {
+	if out := d.mustMount("add", "My Drive/Work/Docs", at+"/docs"); strings.TrimSpace(out) != "bound" {
 		t.Fatalf("mount add into an empty list said %q", out)
 	}
-	d.stop()
-	d.start()
 	requireA(t, at+"/docs/a.txt")
 	if out := d.mustMount("add", "My Drive/Work", at+"/work"); strings.TrimSpace(out) != "bound" {
 		t.Fatalf("mount add said %q", out)
 	}
 	requireA(t, at+"/work/Docs/a.txt")
 
-	e.Update(docs, func(f *emulator.File) { f.Name = "Papers" })
-	waitFor(t, "the list follows the folder", 20*time.Second, func() bool {
+	e.Update(docs, func(f *driveemulator.File) { f.Name = "Papers" })
+	waitFor(t, "the list follows the folder", func() bool {
 		return strings.Contains(d.mustMount("list"), "/Work/Papers")
 	})
 	requireA(t, at+"/docs/a.txt")
@@ -113,7 +113,7 @@ func TestBindingsFollowTheirFolders(t *testing.T) {
 	if err := syscall.Unmount(at+"/docs", syscall.MNT_DETACH); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the binding comes back", 5*time.Second, func() bool { return bound(at + "/docs") })
+	waitFor(t, "the binding comes back", func() bool { return bound(at + "/docs") })
 	requireA(t, at+"/docs/a.txt")
 
 	d.stop()
@@ -140,7 +140,7 @@ func TestTheBindingsOfAKilledDaemonComeBack(t *testing.T) {
 	<-d.done
 	d.start()
 	requireA(t, at+"/docs/a.txt")
-	if types, err := mounts.At(at + "/docs"); err != nil || len(types) != 1 {
+	if types, err := mounttable.At(at + "/docs"); err != nil || len(types) != 1 {
 		t.Fatalf("the place carries %q, %v", types, err)
 	}
 }
@@ -156,12 +156,15 @@ func TestTheBindingOfAFolderInTheTrashIsIgnored(t *testing.T) {
 	d.start()
 	requireA(t, at+"/docs/a.txt")
 
-	e.Update(docs, func(f *emulator.File) { f.Trashed = true })
-	waitFor(t, "the binding is undone", 20*time.Second, func() bool { return !mounted(at + "/docs") })
-	if out := d.mustMount("list"); !strings.Contains(out, "ignored: in Drive's trash") {
-		t.Fatalf("the list is %q", out)
+	e.Update(docs, func(f *driveemulator.File) { f.Trashed = true })
+
+	waitFor(t, "the binding is ignored", func() bool {
+		return strings.Contains(d.mustMount("list"), "ignored: in Drive's trash")
+	})
+	if mounted(at + "/docs") {
+		t.Fatal("the binding of an ignored row is still mounted")
 	}
-	e.Update(docs, func(f *emulator.File) { f.Trashed = false })
+	e.Update(docs, func(f *driveemulator.File) { f.Trashed = false })
 	d.stop()
 	d.start()
 	if mounted(at + "/docs") {
@@ -180,13 +183,11 @@ func TestOnlyTheHelperKeepsRoot(t *testing.T) {
 	e := startEmu(t)
 	workDocs(e)
 	d := newDaemon(t, e)
-	d.becomes("fastgd", daemonUID, daemonGID)
+	d.becomesFastgd()
 	d.start()
 	requireUser(t, d.cmd.Process.Pid, daemonUID)
 	at := places(t, d)
 	d.mustMount("add", "My Drive/Work/Docs", at+"/docs")
-	d.stop()
-	d.start()
 	requireA(t, at+"/docs/a.txt")
 	requireUser(t, d.cmd.Process.Pid, daemonUID)
 	kids := childrenOf(t, d.cmd.Process.Pid)
@@ -194,6 +195,7 @@ func TestOnlyTheHelperKeepsRoot(t *testing.T) {
 		t.Fatalf("the daemon runs %v", kids)
 	}
 	requireUser(t, kids[0], 0)
+	requireHelperCaps(t, kids[0])
 	d.mustMount("add", "My Drive/Work", at+"/work")
 	requireA(t, at+"/work/Docs/a.txt")
 
@@ -203,5 +205,34 @@ func TestOnlyTheHelperKeepsRoot(t *testing.T) {
 	d.stop()
 	if mounted(at+"/docs") || mounted(at+"/work") {
 		t.Fatal("a binding outlived the daemon")
+	}
+}
+
+func statusLine(t *testing.T, pid int, key string) string {
+	t.Helper()
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if v, ok := strings.CutPrefix(line, key+":"); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	t.Fatalf("/proc/%d/status has no %s", pid, key)
+	return ""
+}
+
+func requireHelperCaps(t *testing.T, pid int) {
+	t.Helper()
+	const helperCaps, sysAdmin = 0x20000f, 1 << 21
+	for _, key := range []string{"CapEff", "CapPrm", "CapBnd"} {
+		caps, err := strconv.ParseUint(statusLine(t, pid, key), 16, 64)
+		if err != nil || caps&^helperCaps != 0 || caps&sysAdmin == 0 {
+			t.Fatalf("the helper keeps the rights %s %x, %v", key, caps, err)
+		}
+	}
+	if statusLine(t, pid, "NoNewPrivs") != "1" {
+		t.Fatal("the programs of the helper may gain rights")
 	}
 }

@@ -10,8 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/config"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/config"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/daemon"
 )
+
+const defaultConfig = "/etc/fastgd/config.toml"
 
 type command struct {
 	summary string
@@ -25,8 +28,10 @@ func commands() map[string]command {
 		"auth": {summary: "sign in with the Google account in a browser and write the token file", run: authCmd},
 		"mount": {summary: "bind folders of My Drive to places elsewhere, list and remove the bindings",
 			run: mountCmd},
-		helperCommand: {run: helperCmd, hidden: true},
-		"run":         {summary: "mount My Drive and serve it until SIGTERM", run: runDaemon},
+		daemon.HelperCommand: {run: daemon.Helper, hidden: true},
+		"run":                {summary: "mount My Drive and serve it until SIGTERM", run: runCmd},
+		"seal-key": {summary: "write a new key of the folders sealed in Drive to the file the config names",
+			run: sealKeyCmd},
 		"status": {summary: "show dirty files, failing uploads, cache use and the use of Drive's quota",
 			run: statusCmd},
 		"sync": {summary: "make the running daemon send everything that waits for Drive now", run: syncCmd},
@@ -86,26 +91,30 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fastgd: unknown command %q\n\n%s", os.Args[1], usage())
 		os.Exit(exitUsage)
 	}
-	if err := cmd.run(os.Args[2:]); err != nil {
-		fmt.Fprintf(os.Stderr, "fastgd %s: %v\n", os.Args[1], err)
-		os.Exit(1)
+	if code := exitCode(os.Args[1], cmd.run(os.Args[2:]), os.Stderr); code != 0 {
+		os.Exit(code)
 	}
 }
 
-func loadConfig(name string, args []string) (*config.Config, error) {
-	cfg, _, err := loadConfigArgs(name, args, nil)
-	return cfg, err
+func loadConfig(name string, args []string, more func(*flag.FlagSet)) (*config.Config, error) {
+	cfgPath, rest, err := parseConfigFlags(name, args, more)
+	if err != nil {
+		return nil, err
+	}
+	if len(rest) > 0 {
+		return nil, badUsage(fmt.Errorf("%s takes no arguments, and got %q", name, rest))
+	}
+	return config.Load(cfgPath)
 }
 
-func loadConfigArgs(name string, args []string, more func(*flag.FlagSet)) (*config.Config, []string, error) {
+func parseConfigFlags(name string, args []string, more func(*flag.FlagSet)) (string, []string, error) {
 	fl := flag.NewFlagSet(name, flag.ContinueOnError)
 	cfgPath := fl.String("config", defaultConfig, "config file")
 	if more != nil {
 		more(fl)
 	}
-	if err := fl.Parse(args); err != nil {
-		return nil, nil, err
+	if err := parseFlags(fl, args); err != nil {
+		return "", nil, err
 	}
-	cfg, err := config.Load(*cfgPath)
-	return cfg, fl.Args(), err
+	return *cfgPath, fl.Args(), nil
 }

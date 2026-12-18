@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 const seriesFileSize = 128 << 20

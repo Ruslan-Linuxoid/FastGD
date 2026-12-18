@@ -10,11 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/cache"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/core"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/meta"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/content/contentcache"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem"
 )
 
 func (d *daemon) inDB(queries ...string) {
@@ -41,8 +40,8 @@ func TestUndoneChangesShowOnOpenFiles(t *testing.T) {
 	d.start()
 
 	timed, w, edited, was := openTheTimedAndTheEditedFile(t, d)
-	e.Update(id, func(f *emulator.File) { f.CannotModify = true })
-	waitFor(t, "the mode of a file its owner made read-only", 30*time.Second, func() bool {
+	e.Update(id, func(f *driveemulator.File) { f.CannotModify = true })
+	waitFor(t, "the mode of a file its owner made read-only", func() bool {
 		return permOf(t, edited) == 0o444
 	})
 
@@ -52,20 +51,20 @@ func TestUndoneChangesShowOnOpenFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitFor(t, "Drive to refuse both changes", time.Minute, func() bool {
+	waitFor(t, "Drive to refuse both changes", func() bool {
 		out := status(t, d)
 		return failing(out, "timed.txt") && failing(out, "edited.txt")
 	})
-	waitFor(t, "both changes to be undone", 3*time.Minute, func() bool {
+	waitFor(t, "both changes to be undone", func() bool {
 		out := status(t, d)
 		return strings.Contains(out, "lost & found: 1 ") && !failing(out, "timed.txt") && !failing(out, "edited.txt")
 	})
 
-	waitFor(t, "Drive's time on the open file", 5*time.Second, func() bool {
+	waitFor(t, "Drive's time on the open file", func() bool {
 		fi, err := timed.Stat()
 		return err == nil && fi.ModTime().Equal(was.ModTime())
 	})
-	waitFor(t, "the mode of the local version on the open file", 5*time.Second, func() bool {
+	waitFor(t, "the mode of the local version on the open file", func() bool {
 		return permOf(t, edited) == 0o644
 	})
 }
@@ -117,33 +116,6 @@ func setTheTimeOfTheOpenFile(t *testing.T, d *daemon, timed *os.File, was os.Fil
 	}
 }
 
-func TestRightsLoadedAfterAnUpgradeShowThroughTheKernel(t *testing.T) {
-	e := startEmu(t)
-	e.Put(emulator.File{Name: "theirs.txt", MimeType: "text/plain", Parents: []string{e.Root()},
-		Content: []byte("theirs"), CannotModify: true})
-	d := newDaemon(t, e)
-	d.start()
-	d.stop()
-
-	d.inDB(`UPDATE items SET denied = 0`,
-		`INSERT OR REPLACE INTO state(key, value) VALUES ('`+meta.StateRightsUnknown+`', '1')`)
-
-	e.SetOffline(true)
-	d.start()
-	mode := func() os.FileMode {
-		fi, err := os.Stat(d.path("theirs.txt"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fi.Mode().Perm()
-	}
-	if m := mode(); m != 0o644 {
-		t.Fatalf("scenario not built: before the rights are read the file shows the mode %o", m)
-	}
-	e.SetOffline(false)
-	waitFor(t, "the mode of a file the user may only read", time.Minute, func() bool { return mode() == 0o444 })
-}
-
 func TestSizeTakenUpAfterTheStartShowsThroughTheKernel(t *testing.T) {
 	e := startEmu(t)
 	e.SetUploadFault(func(name string) int {
@@ -157,6 +129,8 @@ func TestSizeTakenUpAfterTheStartShowsThroughTheKernel(t *testing.T) {
 	if err := os.WriteFile(d.path("f.bin"), testenv.RandomBytes(100000, 95), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
+	waitFor(t, "the size of f.bin in the database", func() bool { return sizeInDatabase(t, d, "f.bin") == 100000 })
 	d.stop()
 	dir, away := hideTheContentAfterAnAppend(t, d)
 	d.start()
@@ -176,7 +150,7 @@ func TestSizeTakenUpAfterTheStartShowsThroughTheKernel(t *testing.T) {
 	if err := os.Rename(away, dir); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the size the content has on the disk", 2*time.Minute, func() bool { return size() == 150000 })
+	waitFor(t, "the size the content has on the disk", func() bool { return size() == 150000 })
 }
 
 func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
@@ -192,7 +166,7 @@ func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
 		t.Fatal(err)
 	}
 
-	dir = filepath.Dir(cache.PathIn(core.ContentDir(d.cache), id))
+	dir = filepath.Dir(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
 	fd, err := os.OpenFile(filepath.Join(dir, id), os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -210,4 +184,18 @@ func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
 		t.Fatal(err)
 	}
 	return dir, away
+}
+
+func sizeInDatabase(t *testing.T, d *daemon, name string) int64 {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cache, "meta.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int64
+	if err := db.QueryRowContext(t.Context(), `SELECT size FROM items WHERE name = ?`, name).Scan(&n); err != nil {
+		return -1
+	}
+	return n
 }

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func TestShortcutReadsAtAnotherPath(t *testing.T) {
@@ -19,7 +19,8 @@ func TestShortcutReadsAtAnotherPath(t *testing.T) {
 	docs := e.Mkdir(e.Root(), "Docs")
 	links := e.Mkdir(e.Root(), "Links")
 	report := e.WriteFile(docs, "report.txt", []byte("the report"))
-	e.Put(emulator.File{Name: "report", MimeType: emulator.MimeShortcut, Parents: []string{links}, ShortcutTarget: report})
+	e.Put(driveemulator.File{Name: "report", MimeType: driveemulator.MimeShortcut, Parents: []string{links},
+		ShortcutTarget: report})
 	d := newDaemon(t, e)
 	d.start()
 
@@ -43,9 +44,9 @@ func TestShortcutReadsAtAnotherPath(t *testing.T) {
 func TestSameNamesThroughTheKernel(t *testing.T) {
 	e := startEmu(t)
 	docs := e.Mkdir(e.Root(), "Docs")
-	e.Put(emulator.File{Name: "IMG.jpg", MimeType: "image/jpeg", Parents: []string{docs}, Content: []byte("1"),
+	e.Put(driveemulator.File{Name: "IMG.jpg", MimeType: "image/jpeg", Parents: []string{docs}, Content: []byte("1"),
 		Created: time.Now().Add(-time.Hour)})
-	e.Put(emulator.File{Name: "IMG.jpg", MimeType: "image/jpeg", Parents: []string{docs}, Content: []byte("2")})
+	e.Put(driveemulator.File{Name: "IMG.jpg", MimeType: "image/jpeg", Parents: []string{docs}, Content: []byte("2")})
 	d := newDaemon(t, e)
 	d.start()
 
@@ -66,7 +67,7 @@ func TestShortcutFollowsItsTargetThroughTheKernel(t *testing.T) {
 	docs := e.Mkdir(e.Root(), "Docs")
 	archive := e.Mkdir(e.Root(), "Archive")
 	report := e.WriteFile(docs, "report.txt", []byte("r"))
-	e.Put(emulator.File{Name: "report", MimeType: emulator.MimeShortcut, Parents: []string{e.Root()},
+	e.Put(driveemulator.File{Name: "report", MimeType: driveemulator.MimeShortcut, Parents: []string{e.Root()},
 		ShortcutTarget: report})
 	d := newDaemon(t, e)
 	d.start()
@@ -74,14 +75,14 @@ func TestShortcutFollowsItsTargetThroughTheKernel(t *testing.T) {
 	if _, err := os.Lstat(d.path("report")); err != nil {
 		t.Fatal(err)
 	}
-	e.Update(report, func(f *emulator.File) { f.Parents = []string{archive} })
-	waitFor(t, "the link to follow the move", 20*time.Second, func() bool {
+	e.Update(report, func(f *driveemulator.File) { f.Parents = []string{archive} })
+	waitForWithin(t, "the link to follow the move", changeWithin, func() bool {
 		got, err := os.Readlink(d.path("report"))
 		fi, lerr := os.Lstat(d.path("report"))
 		return err == nil && got == "Archive/report.txt" && lerr == nil && fi.Size() == int64(len(got))
 	})
-	e.Update(report, func(f *emulator.File) { f.Trashed = true })
-	waitFor(t, "the shortcut to go with its target", 20*time.Second, func() bool {
+	e.Update(report, func(f *driveemulator.File) { f.Trashed = true })
+	waitForWithin(t, "the shortcut to go with its target", changeWithin, func() bool {
 		_, err := os.Lstat(d.path("report"))
 		return os.IsNotExist(err)
 	})
@@ -92,7 +93,7 @@ func TestShortcutFollowsTheFolderAboveItsTarget(t *testing.T) {
 	docs := e.Mkdir(e.Root(), "Docs")
 	archive := e.Mkdir(e.Root(), "Archive")
 	report := e.WriteFile(docs, "report.txt", []byte("r"))
-	e.Put(emulator.File{Name: "report", MimeType: emulator.MimeShortcut, Parents: []string{e.Root()},
+	e.Put(driveemulator.File{Name: "report", MimeType: driveemulator.MimeShortcut, Parents: []string{e.Root()},
 		ShortcutTarget: report, Created: time.Now().Add(-time.Hour)})
 	e.WriteFile(e.Root(), "report", []byte("a file of the same name"))
 	d := newDaemon(t, e)
@@ -101,15 +102,15 @@ func TestShortcutFollowsTheFolderAboveItsTarget(t *testing.T) {
 	if fi, err := os.Lstat(d.path("report")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("lstat of the shortcut: %v, %v", fi, err)
 	}
-	e.Update(docs, func(f *emulator.File) { f.Parents = []string{archive} })
-	waitFor(t, "the link to follow the folder", 20*time.Second, func() bool {
+	e.Update(docs, func(f *driveemulator.File) { f.Parents = []string{archive} })
+	waitForWithin(t, "the link to follow the folder", changeWithin, func() bool {
 		got, err := os.Readlink(d.path("report"))
 		fi, lerr := os.Lstat(d.path("report"))
 		return err == nil && got == "Archive/Docs/report.txt" && lerr == nil && fi.Size() == int64(len(got))
 	})
-	e.Update(archive, func(f *emulator.File) { f.Trashed = true })
+	e.Update(archive, func(f *driveemulator.File) { f.Trashed = true })
 
-	waitFor(t, "the shortcut to go with the folder of its target", 20*time.Second, func() bool {
+	waitForWithin(t, "the shortcut to go with the folder of its target", changeWithin, func() bool {
 		_, err := os.Lstat(d.path("report"))
 		return os.IsNotExist(err)
 	})
@@ -126,7 +127,7 @@ func TestShortcutFollowsALocalMoveAboveItsTarget(t *testing.T) {
 	docs := e.Mkdir(e.Root(), "Docs")
 	e.Mkdir(e.Root(), "Archive")
 	report := e.WriteFile(docs, "report.txt", []byte("r"))
-	e.Put(emulator.File{Name: "report", MimeType: emulator.MimeShortcut, Parents: []string{e.Root()},
+	e.Put(driveemulator.File{Name: "report", MimeType: driveemulator.MimeShortcut, Parents: []string{e.Root()},
 		ShortcutTarget: report})
 	d := newDaemon(t, e)
 	d.start()
@@ -136,7 +137,7 @@ func TestShortcutFollowsALocalMoveAboveItsTarget(t *testing.T) {
 	if err := os.Rename(d.path("Docs"), d.path("Archive/Docs")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the size of the link to follow the move", 5*time.Second, func() bool {
+	waitFor(t, "the size of the link to follow the move", func() bool {
 		got, err := os.Readlink(d.path("report"))
 		fi, lerr := os.Lstat(d.path("report"))
 		return err == nil && got == "Archive/Docs/report.txt" && lerr == nil && fi.Size() == int64(len(got))

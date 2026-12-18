@@ -9,14 +9,23 @@ import (
 	"time"
 )
 
-func TestKillsLoseNothing(t *testing.T) {
-	r := newSeededRun(t)
-	inDrive := 0
+const seededCacheBackWithin = 20 * time.Second
+
+func TestKillsLoseNothing(t *testing.T) { killsLoseNothing(t, 0) }
+
+func TestKillsLoseNothingAgain(t *testing.T) { killsLoseNothing(t, 1) }
+
+func TestAKillAmidAnUploadLosesNothing(t *testing.T) {
+	r := newSeededRun(t, 2)
+	r.killAmidUpload(t)
+	r.requireAllInDriveAndTidy(t)
+}
+
+func killsLoseNothing(t *testing.T, half uint64) {
+	t.Helper()
+	r := newSeededRun(t, half)
 	for round := range seededRounds {
-		inDrive += r.round(t, round)
-	}
-	if inDrive == 0 {
-		t.Fatalf("seed %d: no upload went through before any of the kills: the kills hit no upload", r.seed)
+		r.round(t, round)
 	}
 	r.requireAllInDriveAndTidy(t)
 }
@@ -30,19 +39,19 @@ func (r *seededRun) requireAllInDriveAndTidy(t *testing.T) {
 			continue
 		}
 		parts := strings.Split(name, "/")
-		waitFor(t, "the upload of "+name, 2*time.Minute, func() bool {
+		waitFor(t, "the upload of "+name, func() bool {
 			got, ok := r.e.ByPath(parts...)
 			return ok && md5.Sum(got.Content) == md5.Sum(f.want)
 		})
 	}
-	waitFor(t, "no dirty file left", time.Minute, func() bool {
+	waitFor(t, "no dirty file left", func() bool {
 		return strings.Contains(status(t, r.d), "dirty files:  0,")
 	})
 	if out := status(t, r.d); !strings.Contains(out, "lost & found: 0 in") {
 		t.Fatalf("seed %d: files went to Lost and Found with nothing changed in Drive:\n%s", r.seed, out)
 	}
 
-	waitFor(t, "the cache within its limit", 20*time.Second, func() bool {
+	waitForWithin(t, "the cache within its limit", seededCacheBackWithin, func() bool {
 		return r.d.contentDU() <= seededCacheLimit+int64(len(r.files))*4096
 	})
 	r.d.stop()

@@ -6,12 +6,10 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
-	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func holds(e *emu, parent, name, want string) bool {
@@ -31,7 +29,7 @@ func TestTheRootOfTheMount(t *testing.T) {
 		t.Fatalf("with no shared drive the root lists %q", got)
 	}
 	e.AddSharedDrive("Team")
-	waitFor(t, "Shared drives with the drive that came", 20*time.Second, func() bool {
+	waitForWithin(t, "Shared drives with the drive that came", changeWithin, func() bool {
 		return slices.Equal(dirNames(t, d.mnt), []string{"My Drive", "Shared drives", "Shared with me"}) &&
 			slices.Equal(dirNames(t, d.path("/Shared drives")), []string{"Team"})
 	})
@@ -58,7 +56,7 @@ func TestASharedDriveReadsAndWrites(t *testing.T) {
 	team := e.AddSharedDrive("Team")
 	e.WriteFile(team, "a.txt", []byte("of the team"))
 	locked := e.WriteFile(team, "locked.txt", []byte("l"))
-	e.Update(locked, func(f *emulator.File) { f.CannotModify = true })
+	e.Update(locked, func(f *driveemulator.File) { f.CannotModify = true })
 	d := newDaemon(t, e)
 	d.start()
 	if got, err := os.ReadFile(d.path("/Shared drives/Team/a.txt")); err != nil || string(got) != "of the team" {
@@ -67,7 +65,7 @@ func TestASharedDriveReadsAndWrites(t *testing.T) {
 	if err := os.WriteFile(d.path("/Shared drives/Team/b.txt"), []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the file written to reach the shared drive", 20*time.Second, func() bool {
+	waitFor(t, "the file written to reach the shared drive", func() bool {
 		return holds(e, team, "b.txt", "mine")
 	})
 	if _, err := os.OpenFile(d.path("/Shared drives/Team/locked.txt"), os.O_WRONLY, 0); !errors.Is(err,
@@ -80,10 +78,10 @@ func TestMovesAcrossPartsOfTheMount(t *testing.T) {
 	e := startEmu(t)
 	team := e.AddSharedDrive("Team")
 	fixed := e.WriteFile(team, "fixed.txt", []byte("f"))
-	e.Update(fixed, func(f *emulator.File) { f.CannotMoveOutOfDrive = true })
+	e.Update(fixed, func(f *driveemulator.File) { f.CannotMoveOutOfDrive = true })
 	e.WriteFile(team, "free.txt", []byte("free"))
-	plans := e.Put(emulator.File{Name: "Plans", MimeType: emulator.MimeFolder, SharedWithMe: true})
-	e.Put(emulator.File{Name: "c.txt", Parents: []string{plans}, Content: []byte("c"), SharedWithMe: true})
+	plans := e.Put(driveemulator.File{Name: "Plans", MimeType: driveemulator.MimeFolder, SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "c.txt", Parents: []string{plans}, Content: []byte("c"), SharedWithMe: true})
 	d := newDaemon(t, e)
 	d.start()
 	for from, to := range map[string]string{"/Shared drives/Team/fixed.txt": "fixed.txt",
@@ -100,7 +98,7 @@ func TestMovesAcrossPartsOfTheMount(t *testing.T) {
 	if err := os.Rename(d.path("/Shared drives/Team/free.txt"), d.path("free.txt")); err != nil {
 		t.Fatalf("a move out of the shared drive by an item that may leave it: %v", err)
 	}
-	waitFor(t, "the moved file in My Drive", 20*time.Second, func() bool {
+	waitFor(t, "the moved file in My Drive", func() bool {
 		return holds(e, e.Root(), "free.txt", "free")
 	})
 }
@@ -108,7 +106,7 @@ func TestMovesAcrossPartsOfTheMount(t *testing.T) {
 func TestAReaderOfASharedDriveMakesNothingInIt(t *testing.T) {
 	e := startEmu(t)
 	team := e.AddSharedDrive("Team")
-	e.UpdateSharedDrive(team, func(f *emulator.File) { f.CannotAddChildren = true })
+	e.UpdateSharedDrive(team, func(f *driveemulator.File) { f.CannotAddChildren = true })
 	d := newDaemon(t, e)
 	d.start()
 	if err := os.Mkdir(d.path("/Shared drives/Team/notes"), 0o755); !errors.Is(err, syscall.EACCES) {
@@ -121,7 +119,5 @@ func TestAReaderOfASharedDriveMakesNothingInIt(t *testing.T) {
 	if _, err := os.Stat(d.path("/Lost and Found (FastGD)")); !os.IsNotExist(err) {
 		t.Errorf("Lost and Found is there: %v", err)
 	}
-	if n := strings.Count(d.out.String(), "Drive does not let the user add an item to the folder"); n != 1 {
-		t.Errorf("the log tells the refusals %d times, want once:\n%s", n, d.out)
-	}
+	d.logsOnce("Drive does not let the user add an item to the folder")
 }

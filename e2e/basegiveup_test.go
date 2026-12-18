@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/cache"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/core"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/content/contentcache"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivekinds"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem"
 )
 
 func TestKillInTheMoveOfABaseGivenUpLosesNoBase(t *testing.T) {
@@ -29,23 +29,23 @@ func TestKillInTheMoveOfABaseGivenUpLosesNoBase(t *testing.T) {
 	want := append([]byte(nil), content...)
 	copy(want[8192:], patch)
 	e.FailMedia(http.StatusForbidden, "cannotDownloadFile")
-	d.dieAfter = core.ShelveSteps()[1]
+	d.dieAfter = filesystem.ShelveSteps()[1]
 	d.start()
-	waitFor(t, "the daemon to kill itself after the step", 2*time.Minute, func() bool { return !d.running() })
+	waitFor(t, "the daemon to kill itself after the step", func() bool { return !d.running() })
 	d.kill()
 	e.FailMedia(0, "")
 	d.dieAfter = ""
 	d.start()
 	var lost []string
-	waitFor(t, "the edit in Lost and Found or in Drive", 2*time.Minute, func() bool {
-		lost, _ = filepath.Glob(d.path("/Lost and Found (FastGD)/My Drive") + "/a (конфликт *).bin")
+	waitFor(t, "the edit in Lost and Found or in Drive", func() bool {
+		lost, _ = filepath.Glob(d.path("/"+drivekinds.LostName+"/My Drive") + "/a (conflict *).bin")
 		got, _ := e.Get(id)
 		return len(lost) > 0 || !bytes.Equal(got.Content, content)
 	})
 	if len(lost) > 0 {
 		got, err := os.ReadFile(lost[0])
-		if err != nil || !bytes.Equal(got[8192:8192+4096], patch) {
-			t.Fatalf("the copy in Lost and Found lacks the edit: %v", err)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("the copy in Lost and Found is not the edit on its whole base: %v", err)
 		}
 		return
 	}
@@ -56,7 +56,7 @@ func TestKillInTheMoveOfABaseGivenUpLosesNoBase(t *testing.T) {
 
 func leaveFileChangedWithNoBase(t *testing.T, d *daemon, id string, content, patch []byte) {
 	t.Helper()
-	dir := filepath.Dir(cache.PathIn(core.ContentDir(d.cache), id))
+	dir := filepath.Dir(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

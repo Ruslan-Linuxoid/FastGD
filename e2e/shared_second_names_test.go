@@ -5,9 +5,8 @@ package e2e
 import (
 	"os"
 	"testing"
-	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func gone(t *testing.T, path, after string) {
@@ -26,9 +25,9 @@ func gone(t *testing.T, path, after string) {
 
 func TestASecondNameGoesWithItsItem(t *testing.T) {
 	e := startEmu(t)
-	project := e.Put(emulator.File{Name: "Project", MimeType: emulator.MimeFolder, SharedWithMe: true})
-	e.Put(emulator.File{Name: "plan.txt", Parents: []string{project}, Content: []byte("plan"), SharedWithMe: true})
-	other := e.Put(emulator.File{Name: "other.txt", Parents: []string{project}, Content: []byte("o"),
+	project := e.Put(driveemulator.File{Name: "Project", MimeType: driveemulator.MimeFolder, SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "plan.txt", Parents: []string{project}, Content: []byte("plan"), SharedWithMe: true})
+	other := e.Put(driveemulator.File{Name: "other.txt", Parents: []string{project}, Content: []byte("o"),
 		SharedWithMe: true})
 	d := newDaemon(t, e)
 	d.start()
@@ -54,8 +53,8 @@ func TestASecondNameGoesWithItsItem(t *testing.T) {
 	}
 	gone(t, d.path("/Shared with me/plan-r.txt"), "the write by the second name")
 	read("/Shared with me/other.txt", "o")
-	e.Update(other, func(f *emulator.File) { f.Trashed = true })
-	waitFor(t, "the trash in Drive to reach the mount", 20*time.Second, func() bool {
+	e.Update(other, func(f *driveemulator.File) { f.Trashed = true })
+	waitForWithin(t, "the trash in Drive to reach the mount", changeWithin, func() bool {
 		_, err := os.Stat(d.path("/Shared with me/Project/other.txt"))
 		return os.IsNotExist(err)
 	})

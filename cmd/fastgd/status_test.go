@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/meta"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/daemon"
 )
 
 func TestBytesText(t *testing.T) {
@@ -20,8 +20,8 @@ func TestBytesText(t *testing.T) {
 
 func TestPrintStatus(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
-	st := meta.Status{DirtyFiles: 2, DirtyBytes: 3 << 20, LostFiles: 4, LastPoll: now.Add(-15 * time.Second)}
-	st.Failing = []meta.Failing{{Attempts: 3, NextTry: now.Add(time.Minute), LastError: "503 backend",
+	st := daemon.Status{DirtyFiles: 2, DirtyBytes: 3 << 20, LostFiles: 4, LastPoll: now.Add(-15 * time.Second)}
+	st.Failing = []daemon.Failing{{Attempts: 3, NextTry: now.Add(time.Minute), LastError: "503 backend",
 		Path: "Docs/stuck.txt"}}
 	st.DayBytes, st.DayUnits = 3<<29, 2_000_000
 	st.DownloadRefused, st.RefusedPath = now.Add(-time.Minute), "Video/big.mkv"
@@ -42,7 +42,7 @@ func TestPrintStatus(t *testing.T) {
 			": run fastgd auth; changes made here wait",
 		"undone:       " + now.Add(-time.Hour).Format(time.DateTime) + ", Drive did not take Docs/bad.txt: 400 invalid",
 		"attempt 3", "503 backend",
-		"downloaded:   1.5 GiB in 24 h, 0.2% of the project's free 931.3 GiB (1 TB)",
+		"downloaded:   1.5 GiB in 24 h, 0.2% of the project's free 931.3 GiB",
 		"quota units:  2000000 in 24 h, 0.5% of the project's free 400000000",
 		"download:     refused by the download quota at " + now.Add(-time.Minute).Format(time.DateTime) + ": Video/big.mkv",
 		"flagged:      Drive gives the content of a file it flagged as abusive to its owner alone, refused at " +
@@ -52,7 +52,7 @@ func TestPrintStatus(t *testing.T) {
 		}
 	}
 	b.Reset()
-	printStatus(&b, meta.Status{}, 0, 0, 50<<30, now)
+	printStatus(&b, daemon.Status{}, 0, 0, 50<<30, now)
 	if want := "download:     never refused by the download quota"; !strings.Contains(b.String(), want) {
 		t.Errorf("status does not show %q:\n%s", want, b.String())
 	}
@@ -63,7 +63,7 @@ func TestPrintStatus(t *testing.T) {
 
 func TestStatusPrintsNamesWithoutControlCharacters(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
-	st := meta.Status{Failing: []meta.Failing{{Attempts: 1, NextTry: now, LastError: "400 \x1b[2Jbad",
+	st := daemon.Status{Failing: []daemon.Failing{{Attempts: 1, NextTry: now, LastError: "400 \x1b[2Jbad",
 		Path: "Docs/\x1b[31mred\a.txt"}}}
 	st.Undone, st.UndoneWhat = now, "Docs/\x1b]0;title\a.txt: 400"
 	var b bytes.Buffer
@@ -80,7 +80,7 @@ func TestStatusPrintsNamesWithoutControlCharacters(t *testing.T) {
 }
 
 func TestSyncPrintsNamesWithoutControlCharacters(t *testing.T) {
-	st := meta.Status{Failing: []meta.Failing{{LastError: "400 \x1b[2Jbad", Path: "Docs/\x1b[31mred\a.txt"}}}
+	st := daemon.Status{Failing: []daemon.Failing{{LastError: "400 \x1b[2Jbad", Path: "Docs/\x1b[31mred\a.txt"}}}
 	var b bytes.Buffer
 	printFailing(&b, st)
 	if out := b.String(); strings.ContainsAny(out, "\x1b\a") || !strings.Contains(out, "Docs/?[31mred?.txt: 400 ?[2Jbad") {
@@ -91,13 +91,33 @@ func TestSyncPrintsNamesWithoutControlCharacters(t *testing.T) {
 func TestStatusShowsTheLimitTheCacheEvictsBy(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
 	var b bytes.Buffer
-	printStatus(&b, meta.Status{CacheLimit: 1 << 30, CacheLimitBy: "drive"}, 0, 0, 10<<30, now)
+	printStatus(&b, daemon.Status{CacheLimit: 1 << 30, CacheLimitBy: "drive"}, 0, 0, 10<<30, now)
 	if want := "cache:        0 B of 1.0 GiB, set by the files in Drive"; !strings.Contains(b.String(), want) {
 		t.Errorf("status does not show %q:\n%s", want, b.String())
 	}
 	b.Reset()
-	printStatus(&b, meta.Status{}, 0, 0, 10<<30, now)
+	printStatus(&b, daemon.Status{}, 0, 0, 10<<30, now)
 	if want := "cache:        0 B of 10.0 GiB, set by cache_size"; !strings.Contains(b.String(), want) {
+		t.Errorf("status does not show %q:\n%s", want, b.String())
+	}
+}
+
+func TestStatusTellsTheModeOfWrites(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
+	for ro, want := range map[bool]string{
+		true:  "mode:         read-only (beta default; start with --write to allow changes)\n",
+		false: "mode:         writable\n",
+	} {
+		var b bytes.Buffer
+		printStatus(&b, daemon.Status{ReadOnly: ro}, 0, 0, 50<<30, now)
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("read-only %v: status does not show %q:\n%s", ro, want, b.String())
+		}
+	}
+	var b bytes.Buffer
+	printStatus(&b, daemon.Status{ReadOnly: true, Waiting: 3}, 0, 0, 50<<30, now)
+	if want := "waiting:      3 operations for Drive, held until a start with --write\n"; !strings.Contains(b.String(),
+		want) {
 		t.Errorf("status does not show %q:\n%s", want, b.String())
 	}
 }

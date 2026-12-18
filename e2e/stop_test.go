@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 func TestStopWaitsForUploadsOnlySoLong(t *testing.T) {
@@ -24,7 +24,7 @@ func TestStopWaitsForUploadsOnlySoLong(t *testing.T) {
 	if err := os.WriteFile(d.path("small.txt"), []byte("small"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the upload to start", 20*time.Second, func() bool { return e.UploadsWaiting() == 1 })
+	waitFor(t, "the upload to start", func() bool { return e.UploadsWaiting() == 1 })
 	time.AfterFunc(time.Second, release)
 	d.stop()
 	if f, ok := e.ByPath("small.txt"); !ok || string(f.Content) != "small" {
@@ -35,11 +35,11 @@ func TestStopWaitsForUploadsOnlySoLong(t *testing.T) {
 func stopInTheMiddleOfALargeUpload(t *testing.T, e *emu, d *daemon, content []byte) {
 	t.Helper()
 
-	e.SetUploadRate(4 << 20)
+	e.SetUploadPace(0, 4<<20)
 	if err := os.WriteFile(d.path("big.bin"), content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the first chunk", 30*time.Second, func() bool { return e.SessionBytes() >= 1<<20 })
+	waitFor(t, "the first chunk", func() bool { return e.SessionBytes() >= 1<<20 })
 	start := time.Now()
 	d.stop()
 	if took := time.Since(start); took < 3*time.Second || took > 10*time.Second {
@@ -52,7 +52,7 @@ func stopInTheMiddleOfALargeUpload(t *testing.T, e *emu, d *daemon, content []by
 
 func requireTheRestGoesInItsSession(t *testing.T, e *emu, d *daemon, content []byte) {
 	t.Helper()
-	e.SetUploadRate(0)
+	e.SetUploadPace(0, 0)
 	e.ResetRequests()
 	d.start()
 	waitInDrive(t, e, content, "big.bin")

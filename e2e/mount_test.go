@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func dirNames(t *testing.T, dir string) []string {
@@ -33,10 +33,11 @@ func TestReadOnlyMount(t *testing.T) {
 	e := startEmu(t)
 	mtime := time.Date(2025, 6, 7, 8, 9, 10, 0, time.UTC)
 	photosMtime := time.Date(2024, 3, 4, 5, 6, 7, 0, time.UTC)
-	photos := e.Put(emulator.File{Name: "Photos", MimeType: emulator.MimeFolder, Parents: []string{e.Root()},
+	photos := e.Put(driveemulator.File{Name: "Photos", MimeType: driveemulator.MimeFolder, Parents: []string{e.Root()},
 		Modified: photosMtime})
 	big := testenv.RandomBytes(48<<20+12345, 7)
-	e.Put(emulator.File{Name: "video.bin", MimeType: "application/octet-stream", Parents: []string{photos}, Content: big,
+	e.Put(driveemulator.File{Name: "video.bin", MimeType: "application/octet-stream", Parents: []string{photos},
+		Content:  big,
 		Modified: mtime})
 	e.WriteFile(photos, "small.txt", []byte("hello"))
 	e.Mkdir(photos, "2025")
@@ -155,7 +156,10 @@ func TestSecondDaemonOnLiveMountRefuses(t *testing.T) {
 	e := startEmu(t)
 	d := newDaemon(t, e)
 	d.start()
-	out, err := d.command().CombinedOutput()
+
+	d2 := newDaemon(t, e)
+	d2.setConfig(d2.dir, d.dir)
+	out, err := d2.command().CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "already mounted") {
 		t.Fatalf("second daemon: %v\n%s", err, out)
 	}

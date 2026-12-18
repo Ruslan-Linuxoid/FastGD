@@ -8,6 +8,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveupload"
 	"io"
 	"os"
 	"os/exec"
@@ -16,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 func sum(b []byte) string {
@@ -85,7 +86,7 @@ func TestRealAcceptanceWorksWithTheNetworkDownAndUploadsWhenItIsBack(t *testing.
 		written[name] = testenv.RandomBytes(256<<10+i, uint64(904+i))
 		writeIn(t, d, r, name, written[name])
 	}
-	waitFor(t, "three dirty files with the network down", time.Minute, func() bool {
+	waitFor(t, "three dirty files with the network down", func() bool {
 		return strings.Contains(status(t, d), "dirty files:  3,")
 	})
 	for name, want := range written {
@@ -95,7 +96,7 @@ func TestRealAcceptanceWorksWithTheNetworkDownAndUploadsWhenItIsBack(t *testing.
 	for name, want := range written {
 		inDrive(t, r, name, sum(want))
 	}
-	waitFor(t, "no dirty file left", time.Minute, func() bool {
+	waitFor(t, "no dirty file left", func() bool {
 		return strings.Contains(status(t, d), "dirty files:  0,")
 	})
 }
@@ -118,7 +119,7 @@ func TestRealAcceptanceFullCacheEvictsAndFetchesAgain(t *testing.T) {
 	}
 	passed := time.Now()
 
-	waitFor(t, "the cache within its limit", 12*time.Second, func() bool {
+	waitForWithin(t, "the cache within its limit", cacheBackWithin, func() bool {
 		return d.contentDU() <= limit+9*4096
 	})
 	t.Logf("the cache was back within its limit %v after the last read", time.Since(passed).Round(time.Millisecond))
@@ -133,7 +134,8 @@ func upload(t *testing.T, r *testenv.Real, name string, content []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Drive.CreateFile(t.Context(), ids[0], name, r.Folder, "application/octet-stream", time.Now(),
+	if _, err := driveupload.New(r.Drive).CreateFile(t.Context(), ids[0], name, r.Folder, "application/octet-stream",
+		time.Now(),
 		int64(len(content)), func() io.Reader { return bytes.NewReader(content) }); err != nil {
 		t.Fatal(err)
 	}
@@ -146,12 +148,15 @@ func TestRealStartWithoutTheNetwork(t *testing.T) {
 	p.setDown(true)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	first := exec.CommandContext(ctx, daemonBin(t), "run", "--config", filepath.Join(d.dir, "config.toml"))
+	first := exec.CommandContext(ctx, daemonBin(t), "run", "--config", filepath.Join(d.dir, "config.toml"), "--write")
 	first.Env = d.command().Env
 	out, err := first.CombinedOutput()
 	t.Logf("a first start without the network ends with %v:\n%s", err, out)
 	if err == nil || ctx.Err() != nil {
 		t.Fatalf("a first start without the network does not fail within two minutes: %v", err)
+	}
+	if !strings.Contains(string(out), "the first start needs the network") {
+		t.Fatal("a first start without the network does not log why it fails")
 	}
 	p.setDown(false)
 	d.start()

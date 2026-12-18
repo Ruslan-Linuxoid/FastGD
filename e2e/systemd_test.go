@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -84,7 +85,7 @@ func TestUnprivilegedDaemon(t *testing.T) {
 	e.WriteFile(dir, "note.txt", []byte("for everyone"))
 	addDaemonUser(t)
 	d := newDaemon(t, e)
-	d.becomes("fastgd", daemonUID, daemonGID)
+	d.becomesFastgd()
 
 	setFuseConf(t, "")
 
@@ -99,9 +100,12 @@ func TestUnprivilegedDaemon(t *testing.T) {
 	setFuseConf(t, "user_allow_other\n")
 	d.start()
 	requireUser(t, d.cmd.Process.Pid, daemonUID)
-	if kids := childrenOf(t, d.cmd.Process.Pid); len(kids) != 0 {
+
+	kids := childrenOf(t, d.cmd.Process.Pid)
+	if len(kids) != 1 || !strings.Contains(cmdline(t, kids[0]), "bind-helper") {
 		t.Fatalf("with an empty list the daemon runs %v", kids)
 	}
+	requireUser(t, kids[0], 0)
 	requireNobodyReads(t, d, "shared", "note.txt", "for everyone")
 	d.stop()
 	requireCleanMountPoint(t, d)
@@ -199,8 +203,32 @@ func requireAnotherUserCanDoNothing(t *testing.T, d *daemon, note string) {
 	} {
 		cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobodyUID, Gid: nobodyGID}}
-		if out, err := cmd.CombinedOutput(); err == nil {
-			t.Fatalf("%s as another user went through: %s", strings.Join(args, " "), out)
+		out, err := cmd.CombinedOutput()
+		if err := refused(err); err != nil || !strings.Contains(string(out), "Permission denied") {
+			t.Fatalf("%s as another user: %v: %s", strings.Join(args, " "), err, out)
 		}
+	}
+}
+
+func refused(err error) error {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return errors.New("went through")
+	case !errors.As(err, &exit):
+		return fmt.Errorf("did not run: %w", err)
+	}
+	return nil
+}
+
+func TestOnlyACommandThatRanAndFailedIsRefused(t *testing.T) {
+	if err := refused(exec.CommandContext(t.Context(), "false").Run()); err != nil {
+		t.Errorf("a command that failed: %v, want refused", err)
+	}
+	if refused(nil) == nil {
+		t.Error("a command that went through is refused")
+	}
+	if refused(&exec.Error{Name: "cat", Err: exec.ErrNotFound}) == nil {
+		t.Error("a command not on the machine is refused")
 	}
 }

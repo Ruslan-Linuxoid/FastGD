@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/core"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem"
 )
 
 func duBytes(t *testing.T, dir string) int64 {
@@ -36,12 +36,14 @@ func TestOnlyWhatIsReadIsCachedOnDisk(t *testing.T) {
 	e.WriteFile(e.Root(), "other.bin", testenv.RandomBytes(1<<20, 12))
 	d := newDaemon(t, e)
 	d.start()
-	stored := core.ContentDir(d.cache)
+	stored := filesystem.ContentDir(d.cache)
 
 	readTheHeadAndTheTail(t, d, size)
-	waitFor(t, "the head and the tail to land", 5*time.Second, func() bool { return duBytes(t, stored) >= 2*4096 })
-	time.Sleep(100 * time.Millisecond)
-	if du := duBytes(t, stored); du > 4*4096+2*4096 {
+	waitFor(t, "the head and the tail to land", func() bool { return duBytes(t, stored) >= 2*4096 })
+
+	fast.Sleep(2 * time.Second)
+
+	if du := duBytes(t, stored); du > 3*4096 {
 		t.Fatalf("after reading the head and the tail the cache takes %d bytes", du)
 	}
 

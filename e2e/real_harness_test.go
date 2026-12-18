@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/config"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/config"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
+
+const carriedKeyEnv = "FASTGD_REAL_CARRIED_KEY"
 
 const realReady = 5 * time.Minute
 
@@ -31,6 +33,9 @@ func newRealDaemon(t *testing.T, r *testenv.Real, p *proxy) *daemon {
 		if err := os.WriteFile(to, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if os.Getenv(carriedKeyEnv) != "" {
+		clientID = ""
 	}
 	d := newDaemonIn(t, nil, dir, clientID, token)
 	a, err := r.Drive.Account(t.Context())
@@ -155,7 +160,7 @@ func isGoogle(address string) bool {
 
 func inDrive(t *testing.T, r *testenv.Real, name, sum string) {
 	t.Helper()
-	waitFor(t, name+" in Drive with its md5", 2*time.Minute, func() bool {
+	waitFor(t, name+" in Drive with its md5", func() bool {
 		var list struct {
 			Files []struct {
 				ID, Name    string

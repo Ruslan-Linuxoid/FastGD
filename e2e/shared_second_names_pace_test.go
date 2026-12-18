@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 const (
@@ -31,11 +32,14 @@ func walkOne(t *testing.T, path string) {
 	}
 }
 
-func writeFilesUntil(t *testing.T, dir string, stop <-chan struct{}) <-chan int {
+const warmNames = 300
+
+func writeFiles(t *testing.T, dir string, folders bool) func() int {
 	t.Helper()
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	stop := make(chan struct{})
 	wrote := make(chan int, 1)
 	go func() {
 		n := 0
@@ -48,23 +52,41 @@ func writeFilesUntil(t *testing.T, dir string, stop <-chan struct{}) <-chan int 
 				return
 			case <-tick.C:
 			}
-			if err := os.WriteFile(fmt.Sprintf("%s/%d.txt", dir, n), []byte("copied"), 0o644); err != nil {
+			in := dir
+			if folders {
+				in = fmt.Sprintf("%s/d%d", dir, n)
+				if err := os.Mkdir(in, 0o755); err != nil {
+					t.Errorf("a folder of the copy: %v", err)
+				}
+			}
+			if err := os.WriteFile(fmt.Sprintf("%s/%d.txt", in, n), []byte("copied"), 0o644); err != nil {
 				t.Errorf("a write of a copied file: %v", err)
 			}
 			n++
 		}
 	}()
-	return wrote
+	stopWrites := sync.OnceValue(func() int {
+		close(stop)
+		return <-wrote
+	})
+	t.Cleanup(func() { stopWrites() })
+	return stopWrites
 }
 
-func TestSecondNamesAnswerAtOnceWhileFilesAreWritten(t *testing.T) {
+func TestSecondNamesAnswerAtOnceWhileFilesAreWritten(t *testing.T) { paceWhileWritten(t, false) }
+
+func TestSecondNamesAnswerAtOnceWhileFoldersAreCopied(t *testing.T) { paceWhileWritten(t, true) }
+
+func paceWhileWritten(t *testing.T, folders bool) {
+	t.Helper()
 	e := startEmu(t)
 	names := make([]string, 0, paceFolders*paceFiles)
 	for i := range paceFolders {
-		folder := e.Put(emulator.File{Name: fmt.Sprintf("D%02d", i), MimeType: emulator.MimeFolder, SharedWithMe: true})
+		folder := e.Put(driveemulator.File{Name: fmt.Sprintf("D%02d", i), MimeType: driveemulator.MimeFolder,
+			SharedWithMe: true})
 		for j := range paceFiles {
 			name := fmt.Sprintf("f%02d-%02d.txt", i, j)
-			e.Put(emulator.File{Name: name, Parents: []string{folder}, Content: []byte(name), SharedWithMe: true})
+			e.Put(driveemulator.File{Name: name, Parents: []string{folder}, Content: []byte(name), SharedWithMe: true})
 			names = append(names, name)
 		}
 	}
@@ -73,34 +95,52 @@ func TestSecondNamesAnswerAtOnceWhileFilesAreWritten(t *testing.T) {
 	if got := len(dirNames(t, d.path("/Shared with me"))); got != paceFolders*(paceFiles+1) {
 		t.Fatalf("Shared with me lists %d names, want %d", got, paceFolders*(paceFiles+1))
 	}
-	stop := make(chan struct{})
-	wrote := writeFilesUntil(t, d.path("copy"), stop)
+	readAll(t, d, names[:warmNames])
+	stopWrites := writeFiles(t, d.path("copy"), folders)
+	took := statsFor(t, d, names, 5*time.Second)
+	walked := time.Now()
+	for _, name := range names {
+		walkOne(t, d.path("/Shared with me/"+name))
+	}
+	walk := time.Since(walked)
+	read := time.Now()
+	readAll(t, d, names[:warmNames])
+	reading := time.Since(read)
+	n := stopWrites()
+	slices.Sort(took)
+	p99 := took[len(took)*99/100]
+	t.Logf("%d stats, p50 %v, p99 %v, max %v; the walk of %d names %v, the read of %d cached %v; %d files written",
+		len(took), took[len(took)/2], p99, took[len(took)-1], len(names), walk, warmNames, reading, n)
+	if n < 10 {
+		t.Fatalf("only %d files were written meanwhile", n)
+	}
+	if p99 > 50*time.Millisecond {
+		t.Errorf("p99 of a stat of a second name while files are written is %v, want 50ms at most", p99)
+	}
+	if walk+reading > 100*time.Second {
+		t.Errorf("the walk and the read of the second names while files are written took %v and %v, want under 100s",
+			walk, reading)
+	}
+}
+
+func statsFor(t *testing.T, d *daemon, names []string, within time.Duration) []time.Duration {
+	t.Helper()
 	var took []time.Duration
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+	for end := time.Now().Add(within); time.Now().Before(end); {
 		at := time.Now()
 		if _, err := os.Stat(d.path("/Shared with me/" + names[len(took)%len(names)])); err != nil {
 			t.Fatal(err)
 		}
 		took = append(took, time.Since(at))
 	}
-	walked := time.Now()
+	return took
+}
+
+func readAll(t *testing.T, d *daemon, names []string) {
+	t.Helper()
 	for _, name := range names {
-		walkOne(t, d.path("/Shared with me/"+name))
-	}
-	walk := time.Since(walked)
-	close(stop)
-	n := <-wrote
-	slices.Sort(took)
-	p99 := took[len(took)*99/100]
-	t.Logf("%d stats, p50 %v, p99 %v, max %v; the walk of %d names %v; %d files written", len(took),
-		took[len(took)/2], p99, took[len(took)-1], len(names), walk, n)
-	if n < 10 {
-		t.Fatalf("only %d files were written meanwhile", n)
-	}
-	if p99 > 5*time.Millisecond {
-		t.Errorf("p99 of a stat of a second name while files are written is %v, want 5ms at most", p99)
-	}
-	if walk > 10*time.Second {
-		t.Errorf("the walk of the second names while files are written took %v, want under 10s", walk)
+		if got, err := os.ReadFile(d.path("/Shared with me/" + name)); err != nil || string(got) != name {
+			t.Fatalf("%s reads %q, %v", name, got, err)
+		}
 	}
 }

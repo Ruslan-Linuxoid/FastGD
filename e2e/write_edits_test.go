@@ -10,10 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func TestEditOfAFileFromDriveReachesDrive(t *testing.T) {
@@ -96,7 +95,7 @@ func editWhileDriveChangesBig(t *testing.T, e *emu, d *daemon, id string, conten
 	changed = testenv.RandomBytes(1<<20, 87)
 
 	e.ResetRequests()
-	e.Update(id, func(f *emulator.File) { f.Content = changed })
+	e.Update(id, func(f *driveemulator.File) { f.Content = changed })
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +106,8 @@ func editWhileDriveChangesBig(t *testing.T, e *emu, d *daemon, id string, conten
 
 func requireWholeLocalVersionInLostAndFound(t *testing.T, lost string, want []byte) {
 	t.Helper()
-	waitFor(t, "the whole local version in Lost and Found", 2*time.Minute, func() bool {
-		names, _ := filepath.Glob(lost + "/big (конфликт *).bin")
+	waitFor(t, "the whole local version in Lost and Found", func() bool {
+		names, _ := filepath.Glob(lost + "/big (conflict *).bin")
 		if len(names) != 1 {
 			return false
 		}
@@ -133,7 +132,7 @@ func requireLostAndFoundIsCountedAndStaysOutOfDrive(t *testing.T, e *emu, d *dae
 		t.Fatalf("status does not count the file in Lost and Found:\n%s", out)
 	}
 	for _, f := range e.All() {
-		if strings.Contains(f.Name, "конфликт") || strings.HasPrefix(f.Name, "Lost and Found") {
+		if strings.Contains(f.Name, "conflict") || strings.HasPrefix(f.Name, "Lost and Found") {
 			t.Fatalf("%q went to Drive", f.Name)
 		}
 	}
@@ -142,7 +141,7 @@ func requireLostAndFoundIsCountedAndStaysOutOfDrive(t *testing.T, e *emu, d *dae
 func requireVersionTakenOutOfLostAndFoundGoesToDrive(t *testing.T, e *emu, d *daemon, lost string, want []byte) {
 	t.Helper()
 
-	names, _ := filepath.Glob(lost + "/big (конфликт *).bin")
+	names, _ := filepath.Glob(lost + "/big (conflict *).bin")
 	if err := os.Rename(names[0], d.path("docs/mine.bin")); err != nil {
 		t.Fatal(err)
 	}
@@ -184,9 +183,19 @@ func requireSaveByRename(t *testing.T, e *emu, d *daemon, id string, n int) {
 	if got := len(e.Revisions(id)); got != n {
 		t.Fatalf("after save %d the file has %d revisions, want %d", n-1, got, n)
 	}
-	if all := e.All(); len(all) != 1 {
-		t.Fatalf("after save %d Drive holds %d items, want the document alone", n-1, len(all))
-	}
+	waitAloneBut(t, e, id, filepath.Base(tmp))
+}
+
+func waitAloneBut(t *testing.T, e *emu, id, tmp string) {
+	t.Helper()
+	waitFor(t, "a temporary file created in Drive to reach its trash", func() bool {
+		for _, f := range e.All() {
+			if f.ID != id && (f.Name != tmp || !f.Trashed) {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 func requireSaveByMovingAsideMakesANewFile(t *testing.T, e *emu, d *daemon, id string) {
@@ -207,7 +216,7 @@ func requireSaveByMovingAsideMakesANewFile(t *testing.T, e *emu, d *daemon, id s
 		}
 	}
 	waitInDrive(t, e, want, "doc.txt")
-	waitFor(t, "the file moved aside to reach the trash", 20*time.Second, func() bool {
+	waitFor(t, "the file moved aside to reach the trash", func() bool {
 		f, _ := e.Get(id)
 		return f.Trashed
 	})

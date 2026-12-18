@@ -9,77 +9,84 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/binds"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/cache"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/core"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/drive"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/meta"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/daemon"
 )
 
 func statusCmd(args []string) error {
-	cfg, err := loadConfig("status", args)
+	cfg, err := loadConfig("status", args, nil)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	db, st, err := readStatus(cfg.CacheDir, now)
+	now := clock.Real{}.Now()
+	st, err := daemon.ReadStatus(cfg.CacheDir, now)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-
-	held, err := cache.Held(db)
+	held, err := daemon.CacheHeld(cfg.CacheDir)
 	if err != nil {
 		return err
 	}
-
-	printStatus(os.Stdout, st, len(core.StateCopies(cfg.CacheDir)), held, cfg.CacheSize, now)
+	printStatus(os.Stdout, st, daemon.StateCopies(cfg.CacheDir), held, cfg.CacheSize, now)
 	printBindingNotes(os.Stdout, cfg.CacheDir)
+	printSealMarks(os.Stdout, st, daemon.OwnApp(cfg))
 	return nil
 }
 
 func printBindingNotes(w io.Writer, dir string) {
-	rows, err := binds.Load(dir)
+	rows, err := daemon.LinkedFolders(dir)
 	if err != nil {
 		fmt.Fprintf(w, "bindings:     %s\n", plain(err.Error()))
 	}
 	printIgnored(w, rows)
+	printSwitching(w, rows)
 }
 
-func printIgnored(w io.Writer, rows []binds.Row) {
+func printSwitching(w io.Writer, rows []daemon.LinkedFolder) {
 	for _, r := range rows {
-		if r.State == binds.Ignored {
-			fmt.Fprintf(w, "binding:      %s is ignored, its folder is %s\n", plain(r.Target), r.Reason)
+		if !r.ToStream && r.Step == "" {
+			continue
+		}
+		what := "changes its mode"
+		if r.ToStream {
+			what = "turns from " + r.Mode.Name() + " to stream"
+		}
+		if r.Step != "" {
+			what += ": " + r.Step
+		}
+		fmt.Fprintf(w, "binding:      %s %s\n", plain(r.Target), plain(what))
+	}
+}
+
+func printIgnored(w io.Writer, rows []daemon.LinkedFolder) {
+	for _, r := range rows {
+		if r.State == daemon.FolderIgnored {
+			fmt.Fprintf(w, "binding:      %s is ignored, its folder is %s\n", plain(r.Target), plain(r.Reason))
 		}
 	}
 }
 
-func readStatus(dir string, now time.Time) (*meta.ReadOnly, meta.Status, error) {
-	db, err := meta.OpenReadOnly(core.DBPath(dir))
-	if err != nil {
-		return nil, meta.Status{}, fmt.Errorf("%w: the cache is the daemon's, so status runs as the daemon's user or as "+
-			"root, and only once the daemon has started", err)
-	}
-	st, err := db.ReadStatus(now.Add(-drive.QuotaWindow))
-	if err != nil {
-		db.Close()
-		return nil, meta.Status{}, err
-	}
-	return db, st, nil
-}
-
 func when(t time.Time) string { return t.Local().Format(time.DateTime) }
 
-func printStatus(w io.Writer, st meta.Status, copies int, held, size int64, now time.Time) {
+func printStatus(w io.Writer, st daemon.Status, copies int, held, size int64, now time.Time) {
 	printNotices(w, st, copies)
 	printUsage(w, st, held, size, now)
 	printFailingOps(w, st)
 }
 
-func printNotices(w io.Writer, st meta.Status, copies int) {
+func printNotices(w io.Writer, st daemon.Status, copies int) {
+	if st.ReadOnly {
+		fmt.Fprintln(w, "mode:         read-only (beta default; start with --write to allow changes)")
+	} else {
+		fmt.Fprintln(w, "mode:         writable")
+	}
 	fmt.Fprintf(w, "dirty files:  %d, %s\n", st.DirtyFiles, bytesText(st.DirtyBytes))
-	fmt.Fprintf(w, "waiting:      %d operations for Drive\n", st.Waiting)
-	fmt.Fprintf(w, "lost & found: %d in %q\n", st.LostFiles, meta.LostName)
+	held := ""
+	if st.ReadOnly && st.Waiting > 0 {
+		held = ", held until a start with --write"
+	}
+	fmt.Fprintf(w, "waiting:      %d operations for Drive%s\n", st.Waiting, held)
+	fmt.Fprintf(w, "lost & found: %d in %q\n", st.LostFiles, daemon.LostName)
 	if !st.Discarded.IsZero() {
 		fmt.Fprintf(w, "state:        set aside as not to be trusted at %s, the copy is kept in %s\n", when(st.Discarded),
 			plain(st.DiscardedWhat))
@@ -107,7 +114,7 @@ var limitCauses = map[string]string{
 	"drive":     "the files in Drive",
 }
 
-func printUsage(w io.Writer, st meta.Status, held, size int64, now time.Time) {
+func printUsage(w io.Writer, st daemon.Status, held, size int64, now time.Time) {
 	limit, by := st.CacheLimit, cmp.Or(limitCauses[st.CacheLimitBy], st.CacheLimitBy)
 	if st.CacheLimitBy == "" {
 		limit, by = size, byCacheSize
@@ -118,15 +125,26 @@ func printUsage(w io.Writer, st meta.Status, held, size int64, now time.Time) {
 	} else {
 		fmt.Fprintf(w, "last poll:    %s, %s ago\n", when(st.LastPoll), now.Sub(st.LastPoll).Round(time.Second))
 	}
-	fmt.Fprintf(w, "downloaded:   %s in 24 h, %.1f%% of the project's free %s (1 TB)\n",
-		bytesText(st.DayBytes), percent(st.DayBytes, drive.FreeBytesPerDay), bytesText(drive.FreeBytesPerDay))
+	fmt.Fprintf(w, "downloaded:   %s in 24 h, %.1f%% of the project's free %s\n",
+		bytesText(st.DayBytes), percent(st.DayBytes, daemon.FreeBytesPerDay), bytesText(daemon.FreeBytesPerDay))
 	fmt.Fprintf(w, "quota units:  %d in 24 h, %.1f%% of the project's free %d\n",
-		st.DayUnits, percent(st.DayUnits, drive.FreeUnitsPerDay), drive.FreeUnitsPerDay)
+		st.DayUnits, percent(st.DayUnits, daemon.FreeUnitsPerDay), daemon.FreeUnitsPerDay)
 	if st.DownloadRefused.IsZero() {
 		fmt.Fprintln(w, "download:     never refused by the download quota")
 	} else {
 		fmt.Fprintf(w, "download:     refused by the download quota at %s: %s\n",
 			when(st.DownloadRefused), plain(st.RefusedPath))
+	}
+	if !st.SealRefused.IsZero() {
+		fmt.Fprintf(w, "no seal key:  the key of sealed files is not there, so they read as EIO "+
+			"and wait to go to Drive; last at %s: %s\n", when(st.SealRefused), plain(st.SealedPath))
+	}
+	if st.SealLeft > 0 {
+		fmt.Fprintf(w, "sealing:      %d files go to Drive anew, sealed or open as their folder now asks\n", st.SealLeft)
+	}
+	if len(st.CannotSeal) > 0 {
+		fmt.Fprintf(w, "not sealed:   error: %d files of folders marked to seal stay open in Drive, "+
+			"as you may not edit them: %s\n", len(st.CannotSeal), plain(strings.Join(st.CannotSeal, ", ")))
 	}
 	if !st.AbuseRefused.IsZero() {
 		fmt.Fprintf(w,
@@ -135,26 +153,26 @@ func printUsage(w io.Writer, st meta.Status, held, size int64, now time.Time) {
 	}
 }
 
-func printFailingOps(w io.Writer, st meta.Status) {
+func printFailingOps(w io.Writer, st daemon.Status) {
 	if len(st.Failing) == 0 {
 		fmt.Fprintln(w, "failing:      none")
 		return
 	}
 	fmt.Fprintf(w, "failing:      %d\n", len(st.Failing))
 	for _, f := range st.Failing {
-		next := f.NextTry
-		if next.IsZero() {
 
-			next = time.Unix(0, 0)
+		next := "now"
+		if !f.NextTry.IsZero() {
+			next = "at " + when(f.NextTry)
 		}
-		fmt.Fprintf(w, "  %s\n    attempt %d, next at %s: %s\n",
-			plain(f.Path), f.Attempts, when(next), plain(f.LastError))
+		fmt.Fprintf(w, "  %s\n    attempt %d, next %s: %s\n",
+			plain(f.Path), f.Attempts, next, plain(f.LastError))
 	}
 }
 
 func plain(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return '?'
 		}
 		return r

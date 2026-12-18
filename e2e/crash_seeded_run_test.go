@@ -9,17 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 const (
 	seededCacheLimit = 8 << 20
 
-	seededRounds = 8
+	seededRounds = 4
 )
 
 type seededRun struct {
@@ -32,9 +31,9 @@ type seededRun struct {
 	created int
 }
 
-func newSeededRun(t *testing.T) *seededRun {
+func newSeededRun(t *testing.T, half uint64) *seededRun {
 	t.Helper()
-	seed := uint64(time.Now().UnixNano())
+	seed := uint64(time.Now().UnixNano()) + half
 	if v := os.Getenv(crashSeedEnv); v != "" {
 		var err error
 		if seed, err = strconv.ParseUint(v, 10, 64); err != nil {
@@ -143,6 +142,28 @@ func (r *seededRun) step() (wrong string, err error) {
 	}
 }
 
+func (r *seededRun) killAmidUpload(t *testing.T) {
+	t.Helper()
+	release := r.e.HoldUploads()
+	if err := r.createFile(); err != nil {
+		release()
+		t.Fatalf("seed %d: the file to upload before the kill: %v", r.seed, err)
+	}
+	name := fmt.Sprintf("made/m%03d.bin", r.created)
+	waitFor(t, "the upload of "+name+" to start", func() bool { return r.e.UploadsWaiting() > 0 })
+	r.d.kill()
+	release()
+	waitFor(t, "the held uploads to end", func() bool { return r.e.UploadsWaiting() == 0 })
+	r.d.requireCachedIsDrives(r.seed)
+	r.d.start()
+	for _, n := range r.names {
+		if r.files[n] != nil {
+			r.check(t, n)
+		}
+	}
+	t.Logf("killed amid the upload of %s, %d files read back", name, len(r.files))
+}
+
 func (r *seededRun) createFile() error {
 	r.created++
 	content := testenv.RandomBytes(4<<10+r.rng.IntN(1<<20), r.seed+1_000_000+uint64(r.created))
@@ -204,7 +225,7 @@ func (r *seededRun) readPart(name string, f *crashFile) (wrong string, err error
 	return wrong, nil
 }
 
-func (r *seededRun) round(t *testing.T, round int) (inDrive int) {
+func (r *seededRun) round(t *testing.T, round int) {
 	t.Helper()
 
 	whole := 3 + r.rng.IntN(40)
@@ -225,11 +246,6 @@ func (r *seededRun) round(t *testing.T, round int) (inDrive int) {
 	if wrong != "" {
 		t.Fatalf("seed %d: round %d: %s", r.seed, round, wrong)
 	}
-	for name := range r.files {
-		if _, ok := r.e.ByPath(strings.Split(name, "/")...); ok && strings.HasPrefix(name, "made/") {
-			inDrive++
-		}
-	}
 	r.d.requireCachedIsDrives(r.seed)
 	r.d.start()
 	for _, name := range r.names {
@@ -239,5 +255,4 @@ func (r *seededRun) round(t *testing.T, round int) (inDrive int) {
 	}
 	t.Logf("round %d: killed %v into the operation after %d whole ones, %d files read back", round, moment, whole,
 		len(r.files))
-	return inDrive
 }

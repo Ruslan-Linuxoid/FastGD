@@ -11,11 +11,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func xattrs(t *testing.T, path string) map[string]string {
@@ -65,14 +64,14 @@ func TestLinkFilesThroughTheKernel(t *testing.T) {
 	if err := os.Rename(d.path("Report.gdoc"), d.path("Notes.gdoc")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "Drive to take the new name", 20*time.Second, func() bool {
+	waitFor(t, "Drive to take the new name", func() bool {
 		f, _ := e.Get(doc)
 		return f.Name == "Notes"
 	})
 	if err := os.Remove(d.path("Notes.gdoc")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "Drive to trash the document", 20*time.Second, func() bool {
+	waitFor(t, "Drive to trash the document", func() bool {
 		f, _ := e.Get(doc)
 		return f.Trashed
 	})
@@ -123,20 +122,20 @@ func requireLinkFileTakesNoWrites(t *testing.T, d *daemon, page []byte) {
 func requireLinkFilesCarryTheAddress(t *testing.T, d *daemon, doc, form string) {
 	t.Helper()
 
-	waitFor(t, "the account's attribute", 20*time.Second, func() bool {
-		return xattrs(t, d.path("Report.gdoc"))["user.drive.email"] == emulator.Email
+	waitFor(t, "the account's attribute", func() bool {
+		return xattrs(t, d.path("Report.gdoc"))["user.drive.email"] == driveemulator.Email
 	})
 	want := map[string]string{
 		"user.drive.gdoc":          "1",
 		"user.drive.item_open_url": "https://docs.google.com/document/d/" + doc,
-		"user.drive.email":         emulator.Email,
+		"user.drive.email":         driveemulator.Email,
 	}
 	if got := xattrs(t, d.path("Report.gdoc")); len(got) != len(want) || got["user.drive.gdoc"] != "1" ||
 		got["user.drive.item_open_url"] != want["user.drive.item_open_url"] {
 		t.Fatalf("the attributes of the Doc are %q, want %q", got, want)
 	}
 	if got := xattrs(t,
-		d.path("Poll.gform"))["user.drive.item_open_url"]; got != emulator.ViewLink("application/vnd.google-apps.form",
+		d.path("Poll.gform"))["user.drive.item_open_url"]; got != driveemulator.ViewLink("application/vnd.google-apps.form",
 		form) {
 		t.Fatalf("the address of the form is %q", got)
 	}

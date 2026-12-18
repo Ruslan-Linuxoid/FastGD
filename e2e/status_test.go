@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestDfShowsTheDriveQuota(t *testing.T) {
@@ -19,7 +18,7 @@ func TestDfShowsTheDriveQuota(t *testing.T) {
 	e.SetQuota(15<<30, 4<<30)
 	d := newDaemon(t, e)
 	d.start()
-	waitFor(t, "df to show the quota", 10*time.Second, func() bool {
+	waitFor(t, "df to show the quota", func() bool {
 		out, err := exec.CommandContext(t.Context(), "df", "-B1", "--output=size,avail", d.mnt).Output()
 		if err != nil {
 			return false
@@ -35,7 +34,7 @@ func TestDfShowsTheDriveQuota(t *testing.T) {
 	if err := os.WriteFile(d.path("f.bin"), make([]byte, 1<<20), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "df to count the upload", 20*time.Second, func() bool {
+	waitFor(t, "df to count the upload", func() bool {
 		out, err := exec.CommandContext(t.Context(), "df", "-B1", "--output=avail", d.mnt).Output()
 		if err != nil {
 			return false
@@ -70,7 +69,7 @@ func TestStatusWithTheDaemonUpAndDown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitFor(t, "status to show the failing upload", 45*time.Second, func() bool {
+	waitFor(t, "status to show the failing upload", func() bool {
 		out := status(t, d)
 		return strings.Contains(out, "dirty files:  1,") && strings.Contains(out, "stuck.txt") &&
 			strings.Contains(out, "503") && !strings.Contains(out, "last poll:    never")
@@ -120,7 +119,7 @@ func TestStatusShowsAFileGrowingWhileWritten(t *testing.T) {
 	if _, err := f.Write(make([]byte, 3<<20)); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "status to show the size while the file is open", 10*time.Second, func() bool {
+	waitFor(t, "status to show the size while the file is open", func() bool {
 		return strings.Contains(status(t, d), "dirty files:  1, 3.0 MiB")
 	})
 }
@@ -139,7 +138,7 @@ func TestDownloadQuotaShowsInStatus(t *testing.T) {
 		t.Fatalf("another file reads %q, %v", got, err)
 	}
 
-	waitFor(t, "status to show the refusal and the download", 30*time.Second, func() bool {
+	waitFor(t, "status to show the refusal and the download", func() bool {
 		out := status(t, d)
 		return strings.Contains(out, "refused by the download quota at ") && strings.Contains(out, "refused.bin") &&
 			strings.Contains(out, "downloaded:   4 B in 24 h") && !strings.Contains(out, "quota units:  0 ")

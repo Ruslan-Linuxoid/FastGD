@@ -4,16 +4,18 @@ package e2e
 
 import (
 	"errors"
+	"net/http"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func TestForeignFileRefusesChanges(t *testing.T) {
 	e := startEmu(t)
-	e.Put(emulator.File{Name: "theirs.txt", MimeType: "text/plain", Parents: []string{e.Root()},
+	id := e.Put(driveemulator.File{Name: "theirs.txt", MimeType: "text/plain", Parents: []string{e.Root()},
 		Content: []byte("theirs"), CannotModify: true, CannotTrash: true, CannotRename: true})
 	d := newDaemon(t, e)
 	d.start()
@@ -34,7 +36,20 @@ func TestForeignFileRefusesChanges(t *testing.T) {
 	if err := os.Rename(d.path("theirs.txt"), d.path("renamed.txt")); !errors.Is(err, syscall.EACCES) {
 		t.Fatalf("mv: %v, want EACCES", err)
 	}
-	if _, err := os.Stat(d.path("theirs.txt")); err != nil {
-		t.Fatalf("the file is gone from the mount: %v", err)
+	requireRefusedLeftNoTrace(t, e, d, id)
+}
+
+func requireRefusedLeftNoTrace(t *testing.T, e *emu, d *daemon, id string) {
+	t.Helper()
+	if got, err := os.ReadFile(d.path("theirs.txt")); err != nil || string(got) != "theirs" {
+		t.Fatalf("after the refused changes the file reads %q, %v", got, err)
+	}
+	if _, err := os.Stat(d.path("renamed.txt")); !os.IsNotExist(err) {
+		t.Fatalf("the refused mv left renamed.txt: %v", err)
+	}
+	for _, r := range e.Requests() {
+		if strings.Contains(r.Path, id) && r.Method != http.MethodGet {
+			t.Fatalf("a refused change went to Drive: %s %s", r.Method, r.Path)
+		}
 	}
 }

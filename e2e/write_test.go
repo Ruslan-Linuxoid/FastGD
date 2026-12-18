@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 func waitInDrive(t *testing.T, e *emu, content []byte, path ...string) {
 	t.Helper()
-	waitFor(t, "the upload of "+filepath.Join(path...), 20*time.Second, func() bool {
+	waitFor(t, "the upload of "+filepath.Join(path...), func() bool {
 		f, ok := e.ByPath(path...)
 		return ok && md5.Sum(f.Content) == md5.Sum(content)
 	})

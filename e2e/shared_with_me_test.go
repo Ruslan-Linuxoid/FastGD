@@ -4,23 +4,19 @@ package e2e
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
-	"time"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/meta"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
 
 func TestSharedWithMeReadsWithoutTheNetwork(t *testing.T) {
 	e := startEmu(t)
-	shared := e.Put(emulator.File{Name: "s.txt", Content: []byte("shared"), SharedWithMe: true})
-	e.Put(emulator.File{Name: "Plans", MimeType: emulator.MimeFolder, SharedWithMe: true})
-	e.Put(emulator.File{Name: "link", MimeType: emulator.MimeShortcut, Parents: []string{e.Root()},
+	shared := e.Put(driveemulator.File{Name: "s.txt", Content: []byte("shared"), SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "Plans", MimeType: driveemulator.MimeFolder, SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "link", MimeType: driveemulator.MimeShortcut, Parents: []string{e.Root()},
 		ShortcutTarget: shared})
 	d := newDaemon(t, e)
 	d.start()
@@ -30,7 +26,7 @@ func TestSharedWithMeReadsWithoutTheNetwork(t *testing.T) {
 	if err := os.WriteFile(d.path("link"), []byte("edited"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the write through the shortcut to reach the shared file", 20*time.Second, func() bool {
+	waitFor(t, "the write through the shortcut to reach the shared file", func() bool {
 		f, ok := e.Get(shared)
 		return ok && string(f.Content) == "edited"
 	})
@@ -46,44 +42,15 @@ func TestSharedWithMeReadsWithoutTheNetwork(t *testing.T) {
 	}
 }
 
-func TestAnOlderTreeMovesUnderMyDrive(t *testing.T) {
-	e := startEmu(t)
-	workDocs(e)
-	d := newDaemon(t, e)
-	d.start()
-	at := places(t, d)
-	d.mustMount("add", "My Drive/Work/Docs", at+"/docs")
-	d.stop()
-	d.start()
-	requireA(t, at+"/docs/a.txt")
-	d.stop()
-	root := e.Root()
-	d.inDB(
-		`DELETE FROM items WHERE ino = 1`,
-		`DELETE FROM items WHERE id LIKE ':%'`,
-		fmt.Sprintf(`UPDATE items SET ino = 1, name = '', dname = '', shown_as = '', parent = '', r_name = '',
-			r_parent = '' WHERE id = '%s'`, root),
-		fmt.Sprintf(`UPDATE items SET parent = '%s' WHERE parent = ':top'`, root),
-		fmt.Sprintf(`UPDATE state SET value = 'older' WHERE key = '%s'`, meta.StateFields),
-		`PRAGMA user_version = 25`,
-	)
-	d.start()
-	requireA(t, d.path("Work/Docs/a.txt"))
-	requireA(t, at+"/docs/a.txt")
-	if out := d.mustMount("list"); !strings.Contains(out, "My Drive/Work/Docs") {
-		t.Fatalf("mount list shows %q, want the binding under My Drive", out)
-	}
-}
-
 func TestSharedWithMeIsTheCollection(t *testing.T) {
 	e := startEmu(t)
-	project := e.Put(emulator.File{Name: "Project", MimeType: emulator.MimeFolder, SharedWithMe: true})
-	e.Put(emulator.File{Name: "plan.txt", Parents: []string{project}, Content: []byte("plan"), SharedWithMe: true})
-	e.Put(emulator.File{Name: "a.txt", Content: []byte("right in"), SharedWithMe: true})
-	e.Put(emulator.File{Name: "a.txt", Parents: []string{project}, Content: []byte("in the folder"),
+	project := e.Put(driveemulator.File{Name: "Project", MimeType: driveemulator.MimeFolder, SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "plan.txt", Parents: []string{project}, Content: []byte("plan"), SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "a.txt", Content: []byte("right in"), SharedWithMe: true})
+	e.Put(driveemulator.File{Name: "a.txt", Parents: []string{project}, Content: []byte("in the folder"),
 		SharedWithMe: true})
-	e.Put(emulator.File{Name: "opened.txt", Content: []byte("o"), OpenedByLink: true})
-	e.Put(emulator.File{Name: "far.txt", Parents: []string{"folderOfAnotherOne"}, Content: []byte("far"),
+	e.Put(driveemulator.File{Name: "opened.txt", Content: []byte("o"), OpenedByLink: true})
+	e.Put(driveemulator.File{Name: "far.txt", Parents: []string{"folderOfAnotherOne"}, Content: []byte("far"),
 		SharedWithMe: true})
 	d := newDaemon(t, e)
 	d.start()

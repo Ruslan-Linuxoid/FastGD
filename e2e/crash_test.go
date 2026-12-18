@@ -12,14 +12,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	_ "modernc.org/sqlite"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/cache"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/core"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/emulator"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/content/contentcache"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem"
 )
 
 const crashSeedEnv = "E2E_CRASH_SEED"
@@ -36,12 +35,15 @@ func (d *daemon) kill() {
 	d.t.Helper()
 	_ = d.cmd.Process.Signal(syscall.SIGKILL)
 	<-d.done
+	if !strings.Contains(d.out.String(), endedLine(d.cmd.Process.Pid)) {
+		d.t.Fatalf("the log of the daemon does not tell the end of its process:\n%s", d.out)
+	}
 	_ = syscall.Unmount(d.mnt, syscall.MNT_DETACH)
 }
 
 func (d *daemon) contentDU() int64 {
 	var n int64
-	_ = filepath.WalkDir(core.ContentDir(d.cache), func(p string, e fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(filesystem.ContentDir(d.cache), func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return nil
 		}
@@ -86,21 +88,24 @@ func (d *daemon) requirePieceIsDrives(seed uint64, id string, off, n int64) {
 	if !ok || off+n > int64(len(in.Content)) {
 		d.t.Fatalf("seed %d: the database records a piece of %s at %d+%d that Drive has no bytes for", seed, id, off, n)
 	}
-	fd, err := os.Open(cache.PathIn(core.ContentDir(d.cache), id))
+	fd, err := os.Open(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
 	if err != nil {
 		d.t.Fatalf("seed %d: a piece of %s is recorded and its file is not there: %v", seed, id, err)
 	}
 	got := make([]byte, n)
 	_, err = fd.ReadAt(got, off)
 	fd.Close()
-	if err != nil || !bytes.Equal(got, in.Content[off:off+n]) {
-		d.t.Fatalf("seed %d: the piece of %s at %d+%d recorded as cached does not hold Drive's bytes: %v", seed, in.Name,
-			off, n, err)
+	if err != nil {
+		d.t.Fatalf("seed %d: the piece of %s at %d+%d recorded as cached does not read: %v", seed, in.Name, off, n, err)
+	}
+	if !bytes.Equal(got, in.Content[off:off+n]) {
+		d.t.Fatalf("seed %d: the piece of %s at %d+%d recorded as cached does not hold Drive's bytes: the bytes differ",
+			seed, in.Name, off, n)
 	}
 }
 
 func TestKillInAMoveIntoLostAndFoundLosesNothing(t *testing.T) {
-	for _, step := range core.ShelveSteps() {
+	for _, step := range filesystem.ShelveSteps() {
 		t.Run(step, func(t *testing.T) { killAfterTheStepOfAMoveIntoLostAndFound(t, step) })
 	}
 }
@@ -114,13 +119,13 @@ func killAfterTheStepOfAMoveIntoLostAndFound(t *testing.T, step string) {
 	d.dieAfter = step
 	d.start()
 	changed, want := editWhileDriveChanges(t, e, d, id, content)
-	waitFor(t, "the daemon to kill itself after the step", 2*time.Minute, func() bool { return !d.running() })
+	waitFor(t, "the daemon to kill itself after the step", func() bool { return !d.running() })
 	d.kill()
 	d.dieAfter = ""
 	d.start()
 	lost := d.path("/Lost and Found (FastGD)/My Drive/docs")
-	waitFor(t, "the local version in Lost and Found", 2*time.Minute, func() bool {
-		names, _ := filepath.Glob(lost + "/a (конфликт *).bin")
+	waitFor(t, "the local version in Lost and Found", func() bool {
+		names, _ := filepath.Glob(lost + "/a (conflict *).bin")
 		if len(names) != 1 {
 			return false
 		}
@@ -149,7 +154,7 @@ func editWhileDriveChanges(t *testing.T, e *emu, d *daemon, id string, content [
 		t.Fatal(err)
 	}
 	changed = testenv.RandomBytes(50<<10, 92)
-	e.Update(id, func(f *emulator.File) { f.Content = changed })
+	e.Update(id, func(f *driveemulator.File) { f.Content = changed })
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +167,7 @@ func TestKillWhileGivingWayToDriveLeavesTheFileReadable(t *testing.T) {
 	e := startEmu(t)
 	id := e.WriteFile(e.Root(), "a.bin", testenv.RandomBytes(300<<10, 1470))
 	d := newDaemon(t, e)
-	d.dieAfter = core.TakeRemoteStep
+	d.dieAfter = filesystem.TakeRemoteStep
 	d.start()
 	f, err := os.OpenFile(d.path("a.bin"), os.O_RDWR, 0)
 	if err != nil {
@@ -178,12 +183,12 @@ func TestKillWhileGivingWayToDriveLeavesTheFileReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	theirs := testenv.RandomBytes(50<<10, 1471)
-	e.Update(id, func(f *emulator.File) { f.Content = theirs })
-	waitFor(t, "the daemon to kill itself after the step", 2*time.Minute, func() bool { return !d.running() })
+	e.Update(id, func(f *driveemulator.File) { f.Content = theirs })
+	waitFor(t, "the daemon to kill itself after the step", func() bool { return !d.running() })
 	d.kill()
 	d.dieAfter = ""
 	d.start()
-	waitFor(t, "the file to read as Drive's version", 2*time.Minute, func() bool {
+	waitFor(t, "the file to read as Drive's version", func() bool {
 		got, err := os.ReadFile(d.path("a.bin"))
 		return err == nil && bytes.Equal(got, theirs)
 	})
@@ -209,7 +214,7 @@ func requireKillInRestoreLosesNothing(t *testing.T, step string) {
 
 	d.kill()
 	theirs := testenv.RandomBytes(50<<10, 1473)
-	e.Update(id, func(f *emulator.File) { f.Content = theirs })
+	e.Update(id, func(f *driveemulator.File) { f.Content = theirs })
 	if err := os.WriteFile(filepath.Join(d.cache, "untrusted"), []byte("for the test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -237,8 +242,8 @@ func requireKillInRestoreLosesNothing(t *testing.T, step string) {
 func waitChangeInLostAndFound(t *testing.T, d *daemon, want []byte) []string {
 	t.Helper()
 	var names []string
-	waitFor(t, "the change in Lost and Found", 2*time.Minute, func() bool {
-		names, _ = filepath.Glob(d.path("/Lost and Found (FastGD)/My Drive") + "/a (конфликт *).bin")
+	waitFor(t, "the change in Lost and Found", func() bool {
+		names, _ = filepath.Glob(d.path("/Lost and Found (FastGD)/My Drive") + "/a (conflict *).bin")
 		for _, n := range names {
 			if got, err := os.ReadFile(n); err == nil && bytes.Equal(got, want) {
 				return true
@@ -250,7 +255,7 @@ func waitChangeInLostAndFound(t *testing.T, d *daemon, want []byte) []string {
 }
 
 func TestKillInARestoreIntoLostAndFoundLosesNothing(t *testing.T) {
-	for _, step := range core.RestoreSteps() {
+	for _, step := range filesystem.RestoreSteps() {
 		t.Run(step, func(t *testing.T) {
 			requireKillInRestoreLosesNothing(t, step)
 		})

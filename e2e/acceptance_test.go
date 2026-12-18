@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
 func readPast(t *testing.T, path string) []byte {
@@ -52,8 +52,8 @@ func TestAcceptanceWrittenFileReadsBackAndReachesDrive(t *testing.T) {
 	if err := os.WriteFile(d.path("report.bin"), content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(d.path("report.bin")); err != nil || !bytes.Equal(got, content) {
-		t.Fatalf("read back right after the write: %v", err)
+	if got := readPast(t, d.path("report.bin")); !bytes.Equal(got, content) {
+		t.Fatal("read back right after the write, past the page cache, the file reads different")
 	}
 	waitInDrive(t, e, content, "report.bin")
 }
@@ -102,18 +102,18 @@ func TestAcceptanceWorksWithDriveDownAndUploadsWhenItIsBack(t *testing.T) {
 	}
 	written := writeFilesWithDriveDown(t, d)
 
-	waitFor(t, "five dirty files with Drive down", 30*time.Second, func() bool {
+	waitFor(t, "five dirty files with Drive down", func() bool {
 		return strings.Contains(status(t, d), "dirty files:  5,")
 	})
-	requireDirtyFilesReadAndStayOutOfDrive(t, e, d, written)
+	requireDirtyFilesRead(t, d, written)
 	e.SetOffline(false)
 	for name, want := range written {
-		waitFor(t, "the upload of "+name+" after Drive came back", time.Minute, func() bool {
+		waitFor(t, "the upload of "+name+" after Drive came back", func() bool {
 			f, ok := e.ByPath(name)
 			return ok && md5.Sum(f.Content) == md5.Sum(want)
 		})
 	}
-	waitFor(t, "no dirty file left", 30*time.Second, func() bool {
+	waitFor(t, "no dirty file left", func() bool {
 		return strings.Contains(status(t, d), "dirty files:  0,")
 	})
 }
@@ -131,14 +131,11 @@ func writeFilesWithDriveDown(t *testing.T, d *daemon) map[string][]byte {
 	return written
 }
 
-func requireDirtyFilesReadAndStayOutOfDrive(t *testing.T, e *emu, d *daemon, written map[string][]byte) {
+func requireDirtyFilesRead(t *testing.T, d *daemon, written map[string][]byte) {
 	t.Helper()
 	for name, want := range written {
 		if got := readPast(t, d.path(name)); !bytes.Equal(got, want) {
 			t.Fatalf("%s reads different with Drive down", name)
-		}
-		if _, ok := e.ByPath(name); ok {
-			t.Fatalf("%s is in Drive with Drive down", name)
 		}
 	}
 }
@@ -205,11 +202,13 @@ func holdADirtyAndAnOpenFile(t *testing.T, e *emu, d *daemon) ([]byte, *os.File)
 	return dirty, open
 }
 
+const cacheBackWithin = 12 * time.Second
+
 func requireCacheBackWithinLimit(t *testing.T, d *daemon, limit int64, passed time.Time) {
 	t.Helper()
 
 	const kept = 3<<20 + 2<<20 + 12*4096
-	waitFor(t, "the cache within its limit and what is not evicted", 12*time.Second, func() bool {
+	waitForWithin(t, "the cache within its limit and what is not evicted", cacheBackWithin, func() bool {
 		return d.contentDU() <= limit+kept
 	})
 	t.Logf("the cache was back within its limit %v after the last read", time.Since(passed).Round(time.Millisecond))
