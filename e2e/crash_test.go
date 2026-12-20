@@ -4,19 +4,18 @@ package e2e
 
 import (
 	"bytes"
-	"database/sql"
 	"io"
-	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
-	"github.com/Ruslan-Linuxoid/FastGD/internal/content/contentcache"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem"
 )
@@ -39,69 +38,6 @@ func (d *daemon) kill() {
 		d.t.Fatalf("the log of the daemon does not tell the end of its process:\n%s", d.out)
 	}
 	_ = syscall.Unmount(d.mnt, syscall.MNT_DETACH)
-}
-
-func (d *daemon) contentDU() int64 {
-	var n int64
-	_ = filepath.WalkDir(filesystem.ContentDir(d.cache), func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return nil
-		}
-		var st syscall.Stat_t
-		if syscall.Stat(p, &st) == nil {
-			n += st.Blocks * 512
-		}
-		return nil
-	})
-	return n
-}
-
-func (d *daemon) requireCachedIsDrives(seed uint64) {
-	d.t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cache, "meta.db")+"?mode=ro")
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	defer db.Close()
-	rows, err := db.QueryContext(d.t.Context(),
-		`SELECT i.id, p.off, p.len FROM pieces p JOIN items i ON i.ino = p.ino WHERE i.dirty = 0`)
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var off, n int64
-		if err := rows.Scan(&id, &off, &n); err != nil {
-			d.t.Fatal(err)
-		}
-		d.requirePieceIsDrives(seed, id, off, n)
-	}
-	if err := rows.Err(); err != nil {
-		d.t.Fatal(err)
-	}
-}
-
-func (d *daemon) requirePieceIsDrives(seed uint64, id string, off, n int64) {
-	d.t.Helper()
-	in, ok := d.emu.Get(id)
-	if !ok || off+n > int64(len(in.Content)) {
-		d.t.Fatalf("seed %d: the database records a piece of %s at %d+%d that Drive has no bytes for", seed, id, off, n)
-	}
-	fd, err := os.Open(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
-	if err != nil {
-		d.t.Fatalf("seed %d: a piece of %s is recorded and its file is not there: %v", seed, id, err)
-	}
-	got := make([]byte, n)
-	_, err = fd.ReadAt(got, off)
-	fd.Close()
-	if err != nil {
-		d.t.Fatalf("seed %d: the piece of %s at %d+%d recorded as cached does not read: %v", seed, in.Name, off, n, err)
-	}
-	if !bytes.Equal(got, in.Content[off:off+n]) {
-		d.t.Fatalf("seed %d: the piece of %s at %d+%d recorded as cached does not hold Drive's bytes: the bytes differ",
-			seed, in.Name, off, n)
-	}
 }
 
 func TestKillInAMoveIntoLostAndFoundLosesNothing(t *testing.T) {
@@ -166,6 +102,20 @@ func editWhileDriveChanges(t *testing.T, e *emu, d *daemon, id string, content [
 func TestKillWhileGivingWayToDriveLeavesTheFileReadable(t *testing.T) {
 	e := startEmu(t)
 	id := e.WriteFile(e.Root(), "a.bin", testenv.RandomBytes(300<<10, 1470))
+
+	var open atomic.Bool
+	var sends, through atomic.Int32
+	e.SetUploadFault(func(name string) int {
+		if name != "a.bin" {
+			return 0
+		}
+		sends.Add(1)
+		if open.Load() {
+			through.Add(1)
+			return 0
+		}
+		return http.StatusServiceUnavailable
+	})
 	d := newDaemon(t, e)
 	d.dieAfter = filesystem.TakeRemoteStep
 	d.start()
@@ -179,14 +129,21 @@ func TestKillWhileGivingWayToDriveLeavesTheFileReadable(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, "the send of the edit to Drive", func() bool { return sends.Load() > 0 })
 	if err := os.Remove(d.path("a.bin")); err != nil {
 		t.Fatal(err)
 	}
 	theirs := testenv.RandomBytes(50<<10, 1471)
 	e.Update(id, func(f *driveemulator.File) { f.Content = theirs })
-	waitFor(t, "the daemon to kill itself after the step", func() bool { return !d.running() })
+	waitFor(t, "the daemon to kill itself after the step", func() bool {
+		if through.Load() > 0 {
+			t.Fatal("a send of a.bin reached Drive before the step: no conflict is left to take a step in")
+		}
+		return !d.running()
+	})
 	d.kill()
 	d.dieAfter = ""
+	open.Store(true)
 	d.start()
 	waitFor(t, "the file to read as Drive's version", func() bool {
 		got, err := os.ReadFile(d.path("a.bin"))
@@ -215,9 +172,11 @@ func requireKillInRestoreLosesNothing(t *testing.T, step string) {
 	d.kill()
 	theirs := testenv.RandomBytes(50<<10, 1473)
 	e.Update(id, func(f *driveemulator.File) { f.Content = theirs })
-	if err := os.WriteFile(filepath.Join(d.cache, "untrusted"), []byte("for the test\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	asService(t, "the mark of a state set aside is in the cache of the service", func() {
+		if err := os.WriteFile(filepath.Join(d.cache, "untrusted"), []byte("for the test\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	d.dieAfter = step
 	cmd := d.command()

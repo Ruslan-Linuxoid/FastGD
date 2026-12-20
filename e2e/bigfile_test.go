@@ -45,14 +45,23 @@ func diskDir(t *testing.T) string {
 	if root == "" {
 		return t.TempDir()
 	}
-	dir, err := os.MkdirTemp(root, strings.ReplaceAll(t.Name(), "/", "_")+"-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
+	var dir string
+	rooted(t, func() {
+		var err error
+		dir, err = os.MkdirTemp(root, strings.ReplaceAll(t.Name(), "/", "_")+"-")
+		if err != nil {
+			t.Fatal(err)
 		}
+		if err := os.Chown(dir, testUID, testGID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Cleanup(func() {
+		rooted(t, func() {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Error(err)
+			}
+		})
 	})
 	return dir
 }
@@ -87,13 +96,13 @@ func (d *daemon) watchMemory(phase string) func() {
 	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
-		tick := time.NewTicker(20 * time.Millisecond)
+		tick := fast.NewTicker(onFast(20 * time.Millisecond))
 		defer tick.Stop()
 		for {
 			select {
 			case <-done:
 				return
-			case <-tick.C:
+			case <-tick.C():
 			}
 			if n, ok := memoryOf(pid, "VmRSS:"); ok && n > bigFilePeak {
 				t.Errorf("the daemon came to hold %d MiB while it %s, above %d", n>>20, phase, bigFilePeak>>20)
@@ -109,18 +118,49 @@ func (d *daemon) watchMemory(phase string) func() {
 	return stop
 }
 
+type hasher struct {
+	sum        hash.Hash
+	full, free chan []byte
+	done       chan struct{}
+}
+
+func newHasher() *hasher {
+	h := &hasher{sum: md5.New(), full: make(chan []byte, 3), free: make(chan []byte, 3), done: make(chan struct{})}
+	for range cap(h.free) {
+		h.free <- make([]byte, bigBlock)
+	}
+	go func() {
+		defer close(h.done)
+		for b := range h.full {
+			h.sum.Write(b)
+			h.free <- b[:cap(b)]
+		}
+	}()
+	return h
+}
+
+func (h *hasher) block() []byte { return <-h.free }
+
+func (h *hasher) add(b []byte) { h.full <- b }
+
+func (h *hasher) md5() []byte {
+	close(h.full)
+	<-h.done
+	return h.sum.Sum(nil)
+}
+
 func writeBig(t *testing.T, path string) []byte {
 	t.Helper()
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := md5.New()
+	h := newHasher()
 	rng := rand.NewChaCha8([32]byte{205})
-	block := make([]byte, bigBlock)
 	for range bigFileSize / bigBlock {
+		block := h.block()
 		_, _ = rng.Read(block)
-		sum.Write(block)
+		h.add(block)
 		if _, err := f.Write(block); err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +168,7 @@ func writeBig(t *testing.T, path string) []byte {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return sum.Sum(nil)
+	return h.md5()
 }
 
 func md5Of(t *testing.T, path string) []byte {
@@ -141,11 +181,20 @@ func md5Of(t *testing.T, path string) []byte {
 	if err := unix.Fadvise(int(f.Fd()), 0, 0, unix.FADV_DONTNEED); err != nil {
 		t.Fatal(err)
 	}
-	sum := md5.New()
-	if _, err := io.CopyBuffer(struct{ hash.Hash }{sum}, f, make([]byte, bigBlock)); err != nil {
-		t.Fatal(err)
+	h := newHasher()
+	for {
+		block := h.block()
+		n, err := io.ReadFull(f, block)
+		if n > 0 {
+			h.add(block[:n])
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return h.md5()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	return sum.Sum(nil)
 }
 
 func TestABigFileGoesThroughWithFlatMemory(t *testing.T) {
@@ -177,9 +226,12 @@ func TestABigFileGoesThroughWithFlatMemory(t *testing.T) {
 	}
 
 	d.stop()
-	if err := os.RemoveAll(d.cache); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "the cache goes with its folder, which root made for the service", func() {
+		if err := os.RemoveAll(d.cache); err != nil {
+			t.Fatal(err)
+		}
+	})
+	serviceDir(t, d.cache)
 	d.start()
 	unwatch = d.watchMemory("downloaded and read 2 GiB")
 	if got := md5Of(t, d.path("big.bin")); string(got) != string(want) {

@@ -21,7 +21,7 @@ func TestForeignFileRefusesChanges(t *testing.T) {
 	d.start()
 
 	fi, err := os.Stat(d.path("theirs.txt"))
-	if err != nil || fi.Mode().Perm() != 0o444 {
+	if err != nil || fi.Mode().Perm() != 0o400 {
 		t.Fatalf("stat: %v, %v", fi, err)
 	}
 	if got, err := os.ReadFile(d.path("theirs.txt")); err != nil || string(got) != "theirs" {

@@ -25,7 +25,7 @@ func TestStopWaitsForUploadsOnlySoLong(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the upload to start", func() bool { return e.UploadsWaiting() == 1 })
-	time.AfterFunc(time.Second, release)
+	fast.AfterFunc(onFast(time.Second), release)
 	d.stop()
 	if f, ok := e.ByPath("small.txt"); !ok || string(f.Content) != "small" {
 		t.Fatalf("the upload under way at the stop did not end: found %v", ok)

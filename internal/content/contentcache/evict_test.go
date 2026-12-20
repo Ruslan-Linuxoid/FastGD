@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/diskio"
@@ -32,7 +33,7 @@ func TestNoIDLeadsOutOfTheCache(t *testing.T) {
 	root := t.TempDir()
 	c, err := New(Options{Queue: actionqueue.New(),
 		Dir: filepath.Join(root, "content"), Records: newMemRecords(), Size: 1 << 30,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0)),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,11 @@ package upload
 import (
 	"cmp"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"io"
 	"os"
+	"slices"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/content/localedits/editstate"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveapi"
@@ -35,10 +39,14 @@ func (f *transfer) dropSealed(snap snapshot, plain *os.File) {
 func (f *transfer) recordSent(
 	ctx context.Context, t *actionqueue.Ticket, st *editstate.State, snap snapshot, up editstate.Upload,
 ) error {
+	resealed, err := f.resealedAlike(ctx, up, snap)
+	if err != nil {
+		return err
+	}
 	var overtaken *stored.Item
 	if err := recording(ctx, t, up.Item.Ino, func() error {
 		now, err := f.store.ByIno(up.Item.Ino)
-		if err == nil && overtakenBy(up, now) {
+		if err == nil && now.RMD5 != resealed && overtakenBy(up, now) {
 			overtaken = &now
 			return f.store.Local().MarkCreated(up.Item.Ino, up.Remote, up.SentMeta)
 		}
@@ -57,4 +65,50 @@ func (f *transfer) recordSent(
 		f.seals.Purge(ctx, f.drive)
 	}
 	return nil
+}
+
+func (f *transfer) resealedAlike(ctx context.Context, up editstate.Upload, snap snapshot) (string, error) {
+	if !up.Item.ResealOnly || snap.openMD5 == "" {
+		return "", nil
+	}
+	if now, err := f.store.ByIno(up.Item.Ino); err != nil || !overtakenBy(up, now) {
+		return "", nil
+	}
+	revs, err := f.drive.Revisions(ctx, up.Item.ID)
+	if err != nil {
+		return "", err
+	}
+	if i := slices.Index(revs, up.Remote.Rev); i >= 1 {
+		return f.sealOf(ctx, up.Item.ID, revs[i-1], snap.openMD5)
+	}
+	return "", nil
+}
+
+func (f *transfer) sealOf(ctx context.Context, id, rev, open string) (string, error) {
+	key, err := f.seals.Key()
+	if err != nil {
+		return "", nil
+	}
+	tmp, size, err := f.fetchRev(ctx, id, rev)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	opened, n, err := key.Open(tmp, size)
+	if err != nil {
+		return "", nil
+	}
+	if sum, err := md5Of(opened, n); err != nil || sum != open {
+		return "", err
+	}
+	return md5Of(tmp, size)
+}
+
+func md5Of(r io.ReaderAt, size int64) (string, error) {
+	sum := md5.New()
+	if _, err := io.Copy(sum, io.NewSectionReader(r, 0, size)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
 }

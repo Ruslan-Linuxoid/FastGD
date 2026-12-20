@@ -26,7 +26,9 @@ func (linux) mount(source, target string) error {
 	return syscall.Mount(source, target, "", syscall.MS_BIND, "")
 }
 
-func (linux) unmount(target string) error { return syscall.Unmount(target, syscall.MNT_DETACH) }
+func (linux) unmount(target string) error {
+	return syscall.Unmount(target, syscall.MNT_DETACH|unix.UMOUNT_NOFOLLOW)
+}
 
 func (linux) statx(fd int, st *unix.Statx_t) error { return statxPlace(fd, st) }
 

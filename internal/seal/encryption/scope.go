@@ -31,7 +31,8 @@ type drive interface {
 type Policy struct {
 	Kept  *Seals
 	store *database.Store
-	key   *Key
+
+	key atomic.Pointer[Key]
 
 	keyErr error
 
@@ -75,16 +76,18 @@ func NewPolicy(
 	if _, err := reseal.KeepMachine(store); err != nil {
 		return nil, fmt.Errorf("keep the id of this machine: %w", err)
 	}
-	return &Policy{Kept: newSeals(cacheDir), store: store, key: a.Key, keyErr: a.KeyErr,
+	p := &Policy{Kept: newSeals(cacheDir), store: store, keyErr: a.KeyErr,
 		ownApp: a.OwnApp,
-		queue:  queue, fieldsMark: fieldsMark, log: log}, nil
+		queue:  queue, fieldsMark: fieldsMark, log: log}
+	p.key.Store(a.Key)
+	return p, nil
 }
 
 func (p *Policy) Key() (*Key, error) {
-	if p.key == nil {
-		return nil, p.keyErr
+	if k := p.key.Load(); k != nil {
+		return k, nil
 	}
-	return p.key, nil
+	return nil, p.keyErr
 }
 
 func (p *Policy) Ready() bool {
@@ -110,7 +113,7 @@ func (p *Policy) Marked() []string {
 func (p *Policy) RefusedWrite(it stored.Item) string {
 	mark := p.SealedBy(it)
 	switch {
-	case mark != "" && p.key == nil:
+	case mark != "" && p.key.Load() == nil:
 		return mark
 	case mark != "" || it.SealSize == 0 || nearest(p.store, it.Parent, p.Switching()) != "":
 		return ""
@@ -119,7 +122,7 @@ func (p *Policy) RefusedWrite(it stored.Item) string {
 }
 
 func (p *Policy) RefusedCreate(parent string) string {
-	if p.key != nil {
+	if p.key.Load() != nil {
 		return ""
 	}
 	return p.SealedBy(stored.Item{Parent: parent})

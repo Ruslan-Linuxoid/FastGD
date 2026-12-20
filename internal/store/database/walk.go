@@ -37,7 +37,7 @@ func chains(seed string) string {
 var (
 	chainOfOne = chains(`SELECT ?`)
 
-	chainsOfFolder = chains(`SELECT ?1 UNION SELECT target FROM items WHERE parent = ?1 AND kind = ?2`)
+	chainsOfFolder = chains(`SELECT ?1 UNION SELECT target FROM items WHERE parent = ?1 AND kind = CAST(?2 AS INTEGER)`)
 )
 
 func (p *paths) learn(query string, args ...any) error {
@@ -128,19 +128,19 @@ func (p *paths) climb(id string) error {
 	if err != nil {
 		return err
 	}
-	if it.Trashed || it.Parent == "" || !drivekinds.IsListed(it.Kind) {
-		return ErrNotShown
+	if why := it.HiddenItself(); why != "" {
+		return fmt.Errorf("%w: %s", ErrNotShown, it.Telling(why))
 	}
 	if shown, err := p.linkShown(*it); err != nil || !shown {
-		return cmp.Or(err, ErrNotShown)
+		return cmp.Or(err, fmt.Errorf("%w: %s", ErrNotShown, it.Telling("is a shortcut the mount does not show")))
 	}
 	if empty, err := p.emptyDrives(*it); err != nil || empty {
-		return cmp.Or(err, ErrNotShown)
+		return cmp.Or(err, fmt.Errorf("%w: %s", ErrNotShown, it.Telling("is Shared drives with no shared drive")))
 	}
 	if err := p.visible(it.Parent); !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	return ErrNotShown
+	return fmt.Errorf("%w: %s", ErrNotShown, it.Telling("lies in folder "+it.Parent+", which has no row"))
 }
 
 func (p *paths) linkShown(it stored.Item) (bool, error) {
@@ -201,7 +201,7 @@ func (p *paths) of(id string) (string, error) {
 	it := p.items[id]
 	at := it.ShownAs
 	if at == "" {
-		return "", ErrNotShown
+		return "", fmt.Errorf("%w: %s", ErrNotShown, it.Telling("has no name shown"))
 	}
 	dir, err := p.of(it.Parent)
 	if err != nil {

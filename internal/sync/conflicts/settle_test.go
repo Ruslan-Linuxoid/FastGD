@@ -116,7 +116,7 @@ func settle(t *testing.T, dir string, d *drive, fault func(step string) error) s
 	log := slog.New(logs)
 	q := actionqueue.New()
 	cache, err := contentcache.New(contentcache.Options{Dir: filepath.Join(dir, "content"), Records: store.Content(),
-		Size: 1 << 30, Log: log, Queue: q, Clock: clock.Real{}, Source: downloadFunc(d.stream)})
+		Size: 1 << 30, Log: log, Queue: q, Clock: clock.NewFake(time.Now()), Source: downloadFunc(d.stream)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func settle(t *testing.T, dir string, d *drive, fault func(step string) error) s
 	local := localcontent.New(cache.Slots())
 	edits := localedits.Open(localedits.Options{Disk: cache, Local: local, Store: store.Local(),
 		Marks: store.Local(), Drive: d,
-		Source: sources{d.stream, d.StreamRevision}, Clock: clock.Real{}, Log: log, Queue: q,
+		Source: sources{d.stream, d.StreamRevision}, Clock: clock.NewFake(time.Now()), Log: log, Queue: q,
 		RetryAfter: time.Hour}, nil)
 	view := &viewRecords{Tree: filetree.New(store), t: t}
 	shown := kernelview.New(view, log)
@@ -134,7 +134,7 @@ func settle(t *testing.T, dir string, d *drive, fault func(step string) error) s
 		t.Fatal(err)
 	}
 	r := New(Options{Store: store, Cache: cache, Local: local, Edits: edits, Shown: shown, Opened: noneOpen{}, Log: log,
-		Clock: clock.Real{}, Drive: d, Seals: seals.Kept, Queue: q}, fault)
+		Clock: clock.NewFake(time.Now()), Drive: d, Seals: seals.Kept, Queue: q}, fault)
 	return settling{Resolver: r, store: store, cache: cache, edits: edits, shown: shown, view: view, d: d, logs: logs,
 		seals: seals.Kept, q: q}
 }

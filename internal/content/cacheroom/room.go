@@ -62,8 +62,6 @@ type Room struct {
 	free atomic.Int64
 
 	dirtyMoved atomic.Bool
-
-	driveFiles atomic.Int64
 }
 
 func Open(o Options, used int64) (*Room, error) {
@@ -73,7 +71,6 @@ func Open(o Options, used int64) (*Room, error) {
 	o.MinFree = cmp.Or(o.MinFree, minFree)
 	o.Clock = cmp.Or[clock.Clock](o.Clock, clock.Real{})
 	r := &Room{opt: o, trims: make(chan struct{}, 1), worths: newWorths()}
-	r.driveFiles.Store(-1)
 	dirty, err := r.dirtyRoom()
 	if err != nil {
 		return nil, err

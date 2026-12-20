@@ -2,7 +2,9 @@ package linkedfolders
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/foldercopy"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/modeswitch"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/actionqueue"
 )
 
@@ -34,6 +37,8 @@ type bindings struct {
 	l     *folderlist.List
 	bind  *modeswitch.Binding
 
+	mounts Mounts
+
 	dev uint64
 
 	told map[string]failure
@@ -53,8 +58,9 @@ func New(o Options) *Manager {
 		q = actionqueue.New()
 	}
 	return &Manager{l: l, bind: bind, copies: copies,
-		switcher: modeswitch.New(l, copies, bind, q, o.Journal, o.SwitchFault),
-		b:        &bindings{l: l, bind: bind, told: map[string]failure{}, q: q, clock: clk}, kick: make(chan struct{}, 1),
+		switcher:  modeswitch.New(l, copies, bind, q, o.Journal, o.SwitchFault),
+		b:         &bindings{l: l, bind: bind, mounts: o.Mounts, told: map[string]failure{}, q: q, clock: clk},
+		kick:      make(chan struct{}, 1),
 		copyEvery: o.copyEvery()}
 }
 
@@ -156,11 +162,12 @@ func (m *Manager) checkTarget(target string) (string, error) {
 	if !filepath.IsAbs(target) {
 		return "", fmt.Errorf("%s: %w: not an absolute path", target, folderlist.ErrPlaceTaken)
 	}
-	if _, err := filepath.EvalSymlinks(filepath.Dir(filepath.Clean(target))); err != nil {
+	if _, err := filepath.EvalSymlinks(filepath.Dir(filepath.Clean(target))); err != nil &&
+		!errors.Is(err, fs.ErrPermission) {
 		return "", fmt.Errorf("%s: %w: the folder it would be made in is not there", target, folderlist.ErrPlaceTaken)
 	}
 	target = folderlist.PlaceOf(target)
-	if folderlist.Within(target, m.l.MountPoint()) {
+	if folderlist.Within(target, mounttable.Reached(m.l.MountPoint())) {
 		return "", fmt.Errorf("%s: %w: it is inside the mount of the daemon", target, folderlist.ErrPlaceTaken)
 	}
 	for _, r := range m.l.RowsNow() {
@@ -169,7 +176,7 @@ func (m *Manager) checkTarget(target string) (string, error) {
 				r.Target)
 		}
 	}
-	if _, err := folderlist.CheckPlace(target); err != nil {
+	if _, err := folderlist.CheckPlace(target); err != nil && !errors.Is(err, fs.ErrPermission) {
 		return "", err
 	}
 	return target, nil

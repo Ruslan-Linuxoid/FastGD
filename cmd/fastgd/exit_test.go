@@ -33,7 +33,7 @@ func TestTheExitCodeOfEveryCommandLine(t *testing.T) {
 		{"mount", []string{"add", "-config", noConfig, "Docs"}, exitUsage},
 		{"mount", []string{"seal", "-config", noConfig, "--drive", "/srv"}, exitUsage},
 		{"mount", []string{"add", "-nosuch"}, exitUsage},
-		{"auth", nil, exitUsage},
+		{"auth", []string{"-config", noConfig, "extra"}, exitUsage},
 		{"auth", []string{"-token", "t.json", "extra"}, exitUsage},
 		{"status", []string{"-config", noConfig}, 1},
 	} {

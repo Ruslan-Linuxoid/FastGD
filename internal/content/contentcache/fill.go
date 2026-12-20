@@ -28,9 +28,11 @@ func (d *downloads) fill(ctx context.Context, g *gen, f File, fl *fetch) error {
 	if fl.prefetch && d.c.room.LowDisk() {
 		return ErrLowDisk
 	}
+
 	n := sparse.PageUp(fl.Len()) + sparse.Page()
-	d.c.room.Take(n)
 	fl.reserved.Store(n)
+	d.c.room.Take(n)
+	atStep(d, stepRoomTaken, f.Ino)
 	fd, err := d.openPiece(g, f)
 	if err != nil {
 		return err

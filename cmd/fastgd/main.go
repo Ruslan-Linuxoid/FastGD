@@ -25,10 +25,12 @@ type command struct {
 
 func commands() map[string]command {
 	return map[string]command{
-		"auth": {summary: "sign in with the Google account in a browser and write the token file", run: authCmd},
+		"auth": {summary: "sign in as fastgd does; with -token, only write the token file, for another machine",
+			run: authCmd},
 		"mount": {summary: "bind folders of My Drive to places elsewhere, list and remove the bindings",
 			run: mountCmd},
 		daemon.HelperCommand: {run: daemon.Helper, hidden: true},
+		takeSignInCmd:        {run: takeSignIn, hidden: true},
 		"run":                {summary: "mount My Drive and serve it until SIGTERM", run: runCmd},
 		"seal-key": {summary: "write a new key of the folders sealed in Drive to the file the config names",
 			run: sealKeyCmd},
@@ -41,7 +43,8 @@ func commands() map[string]command {
 func usage() string {
 	cmds := commands()
 	var b strings.Builder
-	b.WriteString("usage: fastgd <command> [flags]\n       fastgd --version\n\ncommands:\n")
+	b.WriteString("usage: fastgd [-token file]  sign in with the Google account and mount Drive\n" +
+		"       fastgd <command> [flags]\n       fastgd --version\n\ncommands:\n")
 	for _, name := range slices.Sorted(maps.Keys(cmds)) {
 		if cmds[name].hidden {
 			continue
@@ -82,9 +85,12 @@ func main() {
 		fmt.Fprintln(os.Stdout, "fastgd", buildVersion())
 		return
 	}
-	if len(os.Args) <= 1 {
-		fmt.Fprint(os.Stderr, usage())
-		os.Exit(exitUsage)
+	if len(os.Args) <= 1 || strings.HasPrefix(os.Args[1], "-") {
+
+		if code := exitCode("fastgd", setupCmd(os.Args[1:]), os.Stderr); code != 0 {
+			os.Exit(code)
+		}
+		return
 	}
 	cmd, ok := commands()[os.Args[1]]
 	if !ok {

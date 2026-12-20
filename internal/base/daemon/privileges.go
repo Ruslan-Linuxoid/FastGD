@@ -20,6 +20,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/rootfiles"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/volume"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/seal/encryption"
 )
 
@@ -32,6 +33,8 @@ func Helper(args []string) error {
 	mountIn := fl.String("mount-in", "", "the folder the mount folders of the daemon are in")
 	uid := fl.Int("uid", 0, "the user the copies are written for")
 	gid := fl.Int("gid", 0, "the group of the folders a copy makes")
+	daemonUID := fl.Int("daemon-uid", 0, "the user the daemon runs as, the user of its volume")
+	daemonGID := fl.Int("daemon-gid", 0, "the group the daemon runs as")
 	places := fl.String("places", "", "the file of the places root approved")
 	fileMode := fl.Uint("file-mode", config.DefaultFileMode, "the mode of the files of a copy")
 	dirMode := fl.Uint("dir-mode", config.DefaultDirMode, "the mode of the folders of a copy")
@@ -48,9 +51,9 @@ func Helper(args []string) error {
 	if err != nil {
 		return err
 	}
-	return roothelper.RunHelper(log, *mountIn, *uid, *gid, *places, modes, fault,
+	return roothelper.RunHelper(log, *mountIn, *uid, *gid, [2]int{*daemonUID, *daemonGID}, *places, modes, fault,
 		os.NewFile(roothelper.HelperFD, "daemon"), os.NewFile(roothelper.CopyFD, "copies"),
-		os.NewFile(roothelper.WatchFD, "watches"))
+		os.NewFile(roothelper.WatchFD, "watches"), os.NewFile(volume.FD, "volume"))
 }
 
 func startPrivileges(cfg *config.Config, runAs string, log *slog.Logger) (privileges, error) {
@@ -87,50 +90,64 @@ func takePrivileges(cfg *config.Config, runAs string, log *slog.Logger) (privile
 		}
 		return privileges{}, nil
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return privileges{}, err
-	}
 	p := privileges{root: true}
 	if err := rootfiles.TellOldPlaces(cfg.Places, cfg.PlacesMoved, func() ([]folderlist.Row, error) {
 		return folderlist.Load(cfg.CacheDir)
 	}, log); err != nil {
 		log.Warn("the places of the old list are not told", "err", err)
 	}
-	out, err := helperOut()
+	u, uid, gid, err := lookUser(runAs)
 	if err != nil {
 		return privileges{}, err
 	}
-	if out != os.Stderr {
-		defer out.Close()
-	}
-	if p.helper, err = roothelper.StartHelperTo(log, out, self, HelperCommand, "--mount-in", cfg.MountIn,
-		"--uid", strconv.FormatUint(uint64(cfg.UID), 10), "--gid", strconv.FormatUint(uint64(cfg.GID), 10),
-		"--places", cfg.Places, "--file-mode", strconv.FormatUint(uint64(cfg.FileMode), 10),
-		"--dir-mode", strconv.FormatUint(uint64(cfg.DirMode), 10)); err != nil {
+	if p.helper, err = startHelper(cfg, uid, gid, log); err != nil {
 		return privileges{}, err
 	}
-	if runAs != "" {
-		if err := becomeUser(runAs); err != nil {
+	if u != nil {
+		if err := becomeUser(u, uid, gid); err != nil {
 			return privileges{}, err
 		}
 	}
 	return p, nil
 }
 
-func becomeUser(name string) error {
-	u, err := user.Lookup(name)
+func startHelper(cfg *config.Config, uid, gid int, log *slog.Logger) (*roothelper.Helper, error) {
+	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	uid, err := strconv.Atoi(u.Uid)
+	out, err := helperOut()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
-		return err
+	if out != os.Stderr {
+		defer out.Close()
 	}
+	return roothelper.StartHelperTo(log, out, self, HelperCommand, "--mount-in", cfg.MountIn,
+		"--uid", strconv.FormatUint(uint64(cfg.UID), 10), "--gid", strconv.FormatUint(uint64(cfg.GID), 10),
+		"--daemon-uid", strconv.Itoa(uid), "--daemon-gid", strconv.Itoa(gid),
+		"--places", cfg.Places, "--file-mode", strconv.FormatUint(uint64(cfg.FileMode), 10),
+		"--dir-mode", strconv.FormatUint(uint64(cfg.DirMode), 10))
+}
+
+func lookUser(name string) (u *user.User, uid, gid int, err error) {
+	if name == "" {
+		return nil, 0, 0, nil
+	}
+	if u, err = user.Lookup(name); err != nil {
+		return nil, 0, 0, err
+	}
+	if uid, err = strconv.Atoi(u.Uid); err != nil {
+		return nil, 0, 0, err
+	}
+	if gid, err = strconv.Atoi(u.Gid); err != nil {
+		return nil, 0, 0, err
+	}
+	return u, uid, gid, nil
+}
+
+func becomeUser(u *user.User, uid, gid int) error {
+	name := u.Username
 	groups, err := userGroups(u)
 	if err != nil {
 		return err

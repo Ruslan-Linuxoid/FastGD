@@ -50,16 +50,24 @@ func Load(path string) (*Key, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		id, err := age.ParseX25519Identity(line)
+		k, err := parse(line)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		return &Key{id: id}, nil
+		return k, nil
 	}
 	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return nil, fmt.Errorf("%s holds no key", path)
+}
+
+func parse(text string) (*Key, error) {
+	id, err := age.ParseX25519Identity(strings.TrimSpace(text))
+	if err != nil {
+		return nil, err
+	}
+	return &Key{id: id}, nil
 }
 
 type Sealed struct {

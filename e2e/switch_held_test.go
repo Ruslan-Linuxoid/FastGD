@@ -24,9 +24,11 @@ func heldLink(t *testing.T, place string) string {
 
 func heldOfRoot(t *testing.T, place string) string {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(place, "of-root.txt"), []byte("root"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root leaves a file at the place", func() {
+		if err := os.WriteFile(filepath.Join(place, "of-root.txt"), []byte("root"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
 	return "of-root.txt"
 }
 
@@ -120,13 +122,13 @@ func TestAChangeToTheStreamTellsOfTheLinkLeftEachTime(t *testing.T) {
 	line := "it holds " + name + " and 1 items in all"
 	told := func(n int) func() bool { return func() bool { return strings.Count(d.out.String(), line) == n } }
 
-	startMode(t, d, place, "stream")
-	waitFor(t, "the line of the link left", told(1))
+	m := startMode(t, d, place, "stream")
+	waitFor(t, "the line of the link left", m.unless(t, told(1)))
 	d.mustMount("mode", place, "mirror")
 
 	waitPlace(t, place, "a.txt", "a")
-	startMode(t, d, place, "stream")
-	waitFor(t, "the line of the link left told again", told(2))
+	m = startMode(t, d, place, "stream")
+	waitFor(t, "the line of the link left told again", m.unless(t, told(2)))
 	if bound(place) || !holds(e, docs, "a.txt", "a") {
 		t.Fatalf("the place is bound: %v; Drive holds a.txt: %v", bound(place), holds(e, docs, "a.txt", "a"))
 	}

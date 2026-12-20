@@ -57,14 +57,16 @@ func TestTheTwoMachinesThatSealAnewAreFarApart(t *testing.T) {
 
 func setMachine(t *testing.T, d *daemon, machine string) {
 	t.Helper()
-	db, err := database.Open(filepath.Join(d.cache, "meta.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.SetState(statekeys.Machine, machine); err != nil {
-		t.Fatal(err)
-	}
+	asService(t, "the database is in the cache of the service, and the daemon opens it after", func() {
+		db, err := database.Open(filepath.Join(d.cache, "meta.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.SetState(statekeys.Machine, machine); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestTwoMachinesSealAWebVersionOnceAtTheirOwnTimes(t *testing.T) {

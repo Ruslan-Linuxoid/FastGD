@@ -69,9 +69,10 @@ func (c *Shelf) shelve(ctx context.Context, it stored.Item, fetch bool, remote *
 					return stored.Item{}, err
 				}
 			}
+			mv := move{was: was, why: why, hidden: hiddenOf(ctx)}
 			var lost stored.Item
 			err := c.shown.Local(func(v database.Visible) (err error) {
-				lost, err = c.shelveRows(v, it, rows, remote, PathDirs(was), was, why)
+				lost, err = c.shelveRows(v, it, rows, remote, mv)
 				return err
 			}, it)
 			return lost, err
@@ -79,7 +80,7 @@ func (c *Shelf) shelve(ctx context.Context, it stored.Item, fetch bool, remote *
 }
 
 func (c *Shelf) shelveRows(v database.Visible, it stored.Item, rows func(record func() error) error,
-	remote *driveapi.File, dirs []string, was, why string,
+	remote *driveapi.File, mv move,
 ) (stored.Item, error) {
 	id, err := c.linkShelfID(it)
 	if err != nil {
@@ -87,14 +88,14 @@ func (c *Shelf) shelveRows(v database.Visible, it stored.Item, rows func(record 
 	}
 	now := c.clock.Now()
 	name := Conflicted(it.Name, now)
-	note, err := c.WriteNote(name, was, why, now)
+	note, err := c.WriteNote(name, mv.was, mv.why, now)
 	if err != nil {
-		c.log.Warn("write the note beside a file in Lost and Found", "path", was, "err", err)
+		c.log.Warn("write the note beside a file in Lost and Found", "path", mv.was, "err", err)
 	}
 	var sh Shelved
 	err = rows(func() error {
 		var err error
-		sh, err = MoveIn(v, it, id, dirs, name, DriveItem(remote, c.log), note, now)
+		sh, err = MoveIn(v, it, id, PathDirs(mv.was), name, DriveItem(remote, c.log), note, now)
 		return err
 	})
 	if err != nil {
@@ -107,7 +108,7 @@ func (c *Shelf) shelveRows(v database.Visible, it stored.Item, rows func(record 
 	if err := c.unlinkShelved(it, id); err != nil {
 		return stored.Item{}, err
 	}
-	c.tellShelved(sh, was, note != nil)
+	c.tellShelved(sh, mv, note != nil)
 	return sh.Lost, nil
 }
 

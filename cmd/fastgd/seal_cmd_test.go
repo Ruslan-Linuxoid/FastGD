@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,22 +47,53 @@ func TestMountAskTakesItsArgumentsAndAnAbsolutePlace(t *testing.T) {
 	}
 }
 
+type giver struct {
+	err error
+	got *string
+}
+
+func (g giver) GiveKey(text string) error {
+	*g.got = text
+	return g.err
+}
+
 func TestASealKeyIsMadeOnce(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "seal.key")
 	var out bytes.Buffer
-	if err := writeSealKey(path, &out); err != nil {
+	if err := writeSealKey(path, giver{err: mountcommands.ErrNotRunning, got: new(string)}, &out); err != nil {
 		t.Fatal(err)
 	}
 	first, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(out.String(), "the key of sealed files is in "+path) {
+	if err != nil || !strings.Contains(out.String(), "the key of sealed files is in "+path) ||
+		!strings.Contains(out.String(), "the daemon is not running") {
 		t.Fatalf("the key: %v; told %q", err, out.String())
 	}
-	if err := writeSealKey(path, &bytes.Buffer{}); err == nil {
+	if err := writeSealKey(path, giver{got: new(string)}, &bytes.Buffer{}); err == nil {
 		t.Fatal("a second key is made over the first")
 	}
 	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, first) {
 		t.Fatalf("the first key changed: %v", err)
+	}
+}
+
+func TestTheRunningDaemonIsGivenTheKey(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "seal.key")
+	var out bytes.Buffer
+	got := new(string)
+	if err := writeSealKey(path, giver{got: got}, &out); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.ReadFile(path)
+	if err != nil || *got == "" || !strings.Contains(string(file), *got) ||
+		!strings.Contains(out.String(), "the running daemon took the key") {
+		t.Fatalf("the daemon got %d bytes of the key; told %q; %v", len(*got), out.String(), err)
+	}
+	other := filepath.Join(t.TempDir(), "seal.key")
+	err = writeSealKey(other, giver{err: mountcommands.ErrKeyThere, got: new(string)}, &bytes.Buffer{})
+	if _, statErr := os.Stat(other); err == nil || !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("a daemon with a key: %v; the new file: %v", err, statErr)
 	}
 }
 

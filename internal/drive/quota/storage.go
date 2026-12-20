@@ -16,19 +16,18 @@ const unknownFree = 1 << 50
 
 func (q *Quota) Keep(now driveapi.Quota) error {
 	q.last.Store(&now)
-	return q.store.SetState(statekeys.Quota, fmt.Sprintf("%d %d %d", now.Limit, now.Usage, now.Files()))
+	return q.store.SetState(statekeys.Quota, fmt.Sprintf("%d %d", now.Limit, now.Usage))
 }
 
-func (q *Quota) Load() (files int64, known bool, err error) {
-	limit, usage, files, known, ok, err := keptQuota(q.store)
+func (q *Quota) Load() error {
+	limit, usage, ok, err := keptQuota(q.store)
 	if err != nil {
-		return 0, false, fmt.Errorf("read the quota kept by the last run: %w", err)
+		return fmt.Errorf("read the quota kept by the last run: %w", err)
 	}
-	if !ok {
-		return 0, false, nil
+	if ok {
+		q.last.Store(&driveapi.Quota{Limit: limit, Usage: usage})
 	}
-	q.last.Store(&driveapi.Quota{Limit: limit, Usage: usage})
-	return files, known, nil
+	return nil
 }
 
 func (q *Quota) StatFs() (total, free int64) {

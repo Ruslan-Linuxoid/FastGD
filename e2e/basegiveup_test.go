@@ -56,6 +56,14 @@ func TestKillInTheMoveOfABaseGivenUpLosesNoBase(t *testing.T) {
 
 func leaveFileChangedWithNoBase(t *testing.T, d *daemon, id string, content, patch []byte) {
 	t.Helper()
+	asService(t, "an older build of the service left the working copy in its cache so", func() {
+		writeWorkingCopy(t, d, id, int64(len(content)), patch)
+	})
+	d.inDB(fmt.Sprintf(`UPDATE items SET dirty = 1, base = %d, base_tail = 0 WHERE id = '%s'`, len(content), id))
+}
+
+func writeWorkingCopy(t *testing.T, d *daemon, id string, size int64, patch []byte) {
+	t.Helper()
 	dir := filepath.Dir(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -64,7 +72,7 @@ func leaveFileChangedWithNoBase(t *testing.T, d *daemon, id string, content, pat
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fd.Truncate(int64(len(content))); err != nil {
+	if err := fd.Truncate(size); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fd.WriteAt(patch, 8192); err != nil {
@@ -73,5 +81,4 @@ func leaveFileChangedWithNoBase(t *testing.T, d *daemon, id string, content, pat
 	if err := fd.Close(); err != nil {
 		t.Fatal(err)
 	}
-	d.inDB(fmt.Sprintf(`UPDATE items SET dirty = 1, base = %d, base_tail = 0 WHERE id = '%s'`, len(content), id))
 }

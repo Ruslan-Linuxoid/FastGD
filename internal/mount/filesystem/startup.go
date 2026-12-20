@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivechanges"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/filetree"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/statekeys"
 )
@@ -26,7 +27,7 @@ func (f *FS) startup(ctx context.Context) []step {
 			if err != nil || loaded {
 				return err
 			}
-			return f.changes.InitialLoad(ctx)
+			return drivechanges.LoadTree(ctx, f.changes, f.opt.Tune.LeastBackoff)
 		}},
 
 		{"drop the clean content counted by another unit of holes", f.recountByUnit},

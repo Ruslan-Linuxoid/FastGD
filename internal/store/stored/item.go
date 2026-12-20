@@ -1,6 +1,7 @@
 package stored
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivekinds"
@@ -82,6 +83,20 @@ func (it Item) ContentMD5() string {
 	}
 	return it.MD5
 }
+
+func (it Item) HiddenItself() string {
+	switch {
+	case it.Trashed:
+		return "is in the trash"
+	case it.Parent == "":
+		return "lies in no folder"
+	case !drivekinds.IsListed(it.Kind):
+		return "is of a kind the mount does not list"
+	}
+	return ""
+}
+
+func (it Item) Telling(what string) string { return fmt.Sprintf("%q (%s) %s", it.Name, it.ID, what) }
 
 func (it Item) GroupName() string { return shownnames.Group(it.FullName()) }
 

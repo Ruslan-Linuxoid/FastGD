@@ -38,14 +38,14 @@ const heightOf = `WITH RECURSIVE down(id, n) AS (
 
 func (t Tree) Shortcuts() ([]stored.Item, error) {
 
-	out, err := database.ItemsWhere(t.s.Read(), `target != '' AND kind = ?`, drivekinds.KindShortcut)
+	out, err := database.ItemsWhere(t.s.Read(), `target != '' AND kind = CAST(? AS INTEGER)`, drivekinds.KindShortcut)
 	if err != nil {
 		return nil, fmt.Errorf("shortcuts: %w", err)
 	}
 	return out, nil
 }
 
-const shortcutsTo = `target = ? AND target != '' AND kind = ?`
+const shortcutsTo = `target = CAST(? AS TEXT) AND target != '' AND kind = CAST(? AS INTEGER)`
 
 func (t Tree) ShortcutsTo(id string) ([]stored.Item, error) {
 	out, err := database.ItemsWhere(t.s.Read(), shortcutsTo, id, drivekinds.KindShortcut)

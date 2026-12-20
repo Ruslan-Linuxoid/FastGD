@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -18,37 +17,29 @@ import (
 func addRow(t *testing.T, d *daemon, row folderlist.Row) {
 	t.Helper()
 	path := filepath.Join(d.cache, "mounts.json")
-	var rows []folderlist.Row
-	if data, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(data, &rows); err != nil {
+	asService(t, "the list is in the cache of the service, which a user of its own may change", func() {
+		var rows []folderlist.Row
+		if data, err := os.ReadFile(path); err == nil {
+			if err := json.Unmarshal(data, &rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := json.Marshal(append(rows, row))
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	data, err := json.Marshal(append(rows, row))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(d.cache, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{d.cache, path} {
-		if err := os.Chown(p, daemonUID, daemonGID); err != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
+	})
 }
 
 func TestOnlyThePlacesRootApprovedAreBound(t *testing.T) {
-	addDaemonUser(t)
 	setFuseConf(t, "user_allow_other\n")
 	e := startEmu(t)
 	docs := workDocs(e)
 	other := e.Mkdir(e.Root(), "Other")
 	d := newDaemon(t, e)
-	d.becomesFastgd()
 	at := places(t, d)
 	addRow(t, d, folderlist.Row{Folder: docs, Target: at + "/old", State: folderlist.Bound})
 	d.start()
@@ -71,7 +62,7 @@ func TestOnlyThePlacesRootApprovedAreBound(t *testing.T) {
 	}
 	d.logsOnce("not approved by root")
 
-	cmd := exec.CommandContext(context.Background(), daemonBin(t), "mount", "add", "--config",
+	cmd := rootCmd(context.Background(), daemonBin(t), "mount", "add", "--config",
 		filepath.Join(d.dir, "config.toml"), "My Drive/Other", at+"/mine")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: daemonUID, Gid: daemonGID}}
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "root's") {
@@ -83,34 +74,32 @@ func TestOnlyThePlacesRootApprovedAreBound(t *testing.T) {
 }
 
 func TestTheOldListIsApprovedByNoStart(t *testing.T) {
-	addDaemonUser(t)
 	setFuseConf(t, "user_allow_other\n")
 	e := startEmu(t)
 	docs := workDocs(e)
 	d := newDaemon(t, e)
-	d.becomesFastgd()
 	at := places(t, d)
-	if err := os.MkdirAll(d.cache, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(d.cache, "mounts.json"), []byte("{cut short"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{d.cache, filepath.Join(d.cache, "mounts.json")} {
-		if err := os.Chown(p, daemonUID, daemonGID); err != nil {
+	asService(t, "the list is in the cache of the service, where a cut short write of it stays", func() {
+		if err := os.WriteFile(filepath.Join(d.cache, "mounts.json"), []byte("{cut short"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
+	})
 	d.start()
 	d.stop()
-	if err := os.Remove(filepath.Join(d.cache, "mounts.json")); err != nil {
-		t.Fatal(err)
-	}
+	asService(t, "the list is in the cache of the service", func() {
+		if err := os.Remove(filepath.Join(d.cache, "mounts.json")); err != nil {
+			t.Fatal(err)
+		}
+	})
 	addRow(t, d, folderlist.Row{Folder: docs, Target: at + "/sneaked", State: folderlist.Bound})
 	cfg := filepath.Join(d.dir, "config.toml")
 	for _, step := range []func(){
 		func() {},
-		func() { _ = os.RemoveAll(filepath.Join(d.dir, "helper")) },
+		func() {
+			asRoot(t, "root's list goes with its folder, as root alone may take it", func() {
+				_ = os.RemoveAll(filepath.Join(d.dir, "helper"))
+			})
+		},
 		func() { replaceInFile(t, cfg, "helper/places.json", "helper2/places.json") },
 	} {
 		step()

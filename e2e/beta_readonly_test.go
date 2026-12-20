@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -29,7 +28,7 @@ func TestADaemonWithoutWriteChangesNothing(t *testing.T) {
 	if out, ok := syncNow(t, d); ok || !strings.Contains(out, "read-only") {
 		t.Errorf("sync of a read-only daemon ends well or says not why:\n%s", out)
 	}
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "status", "--config",
+	out, err := rootCmd(t.Context(), daemonBin(t), "status", "--config",
 		filepath.Join(d.dir, "config.toml")).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "mode:         read-only (beta default;") {
 		t.Errorf("status of a read-only daemon, %v:\n%s", err, out)
@@ -114,7 +113,7 @@ func requireHeldWithoutWrites(t *testing.T, e *emu, d *daemon, docs string) {
 		return err == nil
 	})
 	requireChangesHere(t, d)
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "status", "--config",
+	out, err := rootCmd(t.Context(), daemonBin(t), "status", "--config",
 		filepath.Join(d.dir, "config.toml")).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "held until a start with --write") ||
 		!strings.Contains(string(out), "lost & found: 0 ") {

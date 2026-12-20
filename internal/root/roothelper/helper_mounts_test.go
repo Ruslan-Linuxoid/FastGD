@@ -9,7 +9,7 @@ import (
 func TestTheHelperBindsInsideNoMountFolder(t *testing.T) {
 	t.Parallel()
 	th := newTestHelper(t)
-	other := filepath.Join(th.mountIn, "FastGD - other@example.com")
+	other := filepath.Join(th.mountIn, "other")
 	if err := os.Mkdir(other, 0o755); err != nil {
 		t.Fatal(err)
 	}

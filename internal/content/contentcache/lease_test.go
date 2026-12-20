@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivekinds"
@@ -35,7 +36,7 @@ func cachedWhole(t *testing.T, content []byte) (*Cache, File) {
 		t.Fatal(err)
 	}
 	c, err := New(Options{Queue: actionqueue.New(), Dir: dir, Records: rec, Size: 1 << 30,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0))})
 	if err != nil {
 		t.Fatal(err)
 	}

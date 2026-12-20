@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 )
 
 func (m *Manager) addCopy(path, target string, mode folderlist.Mode, sealed bool) (Added, error) {
@@ -62,7 +63,9 @@ func (m *Manager) checkCopyTarget(target string) (string, error) {
 		return "", fmt.Errorf("%s: %w: not an absolute path", target, folderlist.ErrPlaceTaken)
 	}
 	target = filepath.Clean(target)
-	if folderlist.Within(target, m.l.MountPoint()) || folderlist.Within(m.l.MountPoint(), target) {
+
+	place, mnt := mounttable.Reached(target), mounttable.Reached(m.l.MountPoint())
+	if folderlist.Within(place, mnt) || folderlist.Within(mnt, place) {
 		return "", fmt.Errorf("%s: %w: it holds the mount of the daemon or is inside it", target, folderlist.ErrPlaceTaken)
 	}
 	for _, r := range m.l.RowsNow() {

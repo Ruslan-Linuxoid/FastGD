@@ -10,8 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unsafe"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv/pipehttp"
 )
 
 func TestTheEndOfASessionSumsAndCopiesNothingUnderMu(t *testing.T) {
@@ -134,24 +137,26 @@ func TestAChunkSentTwiceAtOnceCountsOnce(t *testing.T) {
 
 func TestALateAnswerToARequestThatLeftHoldsNoClose(t *testing.T) {
 	t.Parallel()
-	e := New()
-	srv := httptest.NewServer(e)
-	e.SetUploadPace(time.Minute, 0)
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		srv.URL+"/upload/drive/v3/files?uploadType=resumable", strings.NewReader(`{"name":"late.bin"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if resp, err := srv.Client().Do(req); err == nil {
-		resp.Body.Close()
-		t.Fatalf("the request got %d before the pace of a minute", resp.StatusCode)
-	}
-	start := time.Now()
-	srv.Close()
-	if took := time.Since(start); took > 10*time.Second {
-		t.Fatalf("the server closed in %v, after the answer to a request that left", took)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		e := New()
+		client, stop := pipehttp.Serve(e)
+		e.SetUploadPace(time.Minute, 0)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+			"http://pipe/upload/drive/v3/files?uploadType=resumable", strings.NewReader(`{"name":"late.bin"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+			t.Fatalf("the request got %d before the pace of a minute", resp.StatusCode)
+		}
+		start := time.Now()
+		stop()
+		if took := time.Since(start); took != 0 {
+			t.Fatalf("the server closed in %v, after the answer to a request that left", took)
+		}
+	})
 }

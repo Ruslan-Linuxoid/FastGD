@@ -3,10 +3,8 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,20 +14,12 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/rootfiles"
 )
 
-func startMode(t *testing.T, d *daemon, place, mode string) {
-	t.Helper()
-	cmd := exec.CommandContext(context.Background(), daemonBin(t), "mount", "mode", "--config",
-		filepath.Join(d.dir, "config.toml"), place, mode)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = cmd.Wait() }()
-}
-
 func approvedModes(t *testing.T, d *daemon, place string) []string {
 	t.Helper()
 	var list []rootfiles.Place
-	readJSON(t, filepath.Join(d.dir, "helper", "places.json"), &list)
+	asRoot(t, "root's list and journal are root's alone, as the package keeps them", func() {
+		readJSON(t, filepath.Join(d.dir, "helper", "places.json"), &list)
+	})
 	var modes []string
 	for _, pl := range list {
 		if pl.Target == place {
@@ -42,7 +32,9 @@ func approvedModes(t *testing.T, d *daemon, place string) []string {
 func begunSwitches(t *testing.T, d *daemon) []rootfiles.Switch {
 	t.Helper()
 	var list []rootfiles.Switch
-	readJSON(t, filepath.Join(d.dir, "helper", "switches.json"), &list)
+	asRoot(t, "root's list and journal are root's alone, as the package keeps them", func() {
+		readJSON(t, filepath.Join(d.dir, "helper", "switches.json"), &list)
+	})
 	return list
 }
 
@@ -151,10 +143,10 @@ func cutAChangeOfMode(t *testing.T, from, to, step string) {
 		waitPlace(t, place, "a.txt", "a")
 	}
 	if from == "mirror" {
-		writePlace(t, place, "m.txt", "made at the place")
+		writeAtAMirror(t, e, docs, place, to)
 	}
-	startMode(t, d, place, to)
-	waitFor(t, "the daemon to kill itself after the step "+step, func() bool { return !d.running() })
+	m := startMode(t, d, place, to)
+	waitFor(t, "the daemon to kill itself after the step "+step, m.unless(t, func() bool { return !d.running() }))
 	d.kill()
 	if got := begunSwitches(t, d); len(got) != 1 || got[0].Step != step {
 		t.Fatalf("after the kill the journal keeps %+v, want the change at the step %s", got, step)
@@ -167,6 +159,14 @@ func cutAChangeOfMode(t *testing.T, from, to, step string) {
 			strings.Contains(d.mustMount("list"), "\t"+to+"\tbound")
 	}))
 	requireChangeEnded(t, e, d, docs, place, from, to)
+}
+
+func writeAtAMirror(t *testing.T, e *emu, docs, place, to string) {
+	t.Helper()
+	writePlace(t, place, "m.txt", "made at the place")
+	if to == "download" {
+		waitFor(t, "m.txt in Drive", func() bool { return holds(e, docs, "m.txt", "made at the place") })
+	}
 }
 
 func requireChangeEnded(t *testing.T, e *emu, d *daemon, docs, place, from, to string) {
@@ -211,8 +211,8 @@ func TestAChangeIntoAStreamEndsWithTheBinding(t *testing.T) {
 	place := copyPlace(t, d, nil)
 	d.mustMount("add", "--mode", "download", "My Drive/Work/Docs", place)
 	waitPlace(t, place, "a.txt", "a")
-	startMode(t, d, place, "stream")
-	waitFor(t, "the daemon to kill itself once the folder is bound", func() bool { return !d.running() })
+	m := startMode(t, d, place, "stream")
+	waitFor(t, "the daemon to kill itself once the folder is bound", m.unless(t, func() bool { return !d.running() }))
 	d.kill()
 	if got := begunSwitches(t, d); len(got) != 0 {
 		t.Fatalf("after the binding the journal keeps %+v", got)

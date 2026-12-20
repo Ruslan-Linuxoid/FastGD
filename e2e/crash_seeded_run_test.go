@@ -137,7 +137,7 @@ func (r *seededRun) step() (wrong string, err error) {
 		return r.readPart(name, f)
 	default:
 
-		time.Sleep(time.Duration(1+r.rng.IntN(4)) * time.Second)
+		fast.Sleep(time.Duration(1+r.rng.IntN(4)) * 10 * time.Second)
 		return "", nil
 	}
 }
@@ -229,7 +229,7 @@ func (r *seededRun) round(t *testing.T, round int) {
 	t.Helper()
 
 	whole := 3 + r.rng.IntN(40)
-	moment := time.Duration(r.rng.IntN(30_000)) * time.Microsecond
+	moment := onFast(time.Duration(r.rng.IntN(30_000)) * time.Microsecond)
 	for range whole {
 		if wrong, err := r.step(); wrong != "" || err != nil {
 			t.Fatalf("seed %d: round %d, with the daemon up: %s %v", r.seed, round, wrong, err)
@@ -237,7 +237,7 @@ func (r *seededRun) round(t *testing.T, round int) {
 	}
 	killed := make(chan struct{})
 	go func() {
-		time.Sleep(moment)
+		fast.Sleep(moment)
 		r.d.kill()
 		close(killed)
 	}()

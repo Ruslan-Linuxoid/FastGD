@@ -117,44 +117,45 @@ func refuseEveryReadForAMinute(t *testing.T, emu *driveemulator.Emulator, cl *dr
 
 func requireRateGrowsBack(t *testing.T, emu *driveemulator.Emulator, cl *driveapi.Client) {
 	t.Helper()
-	ctx := driveapi.InBackground(context.Background())
 	root := emu.Root()
 	emu.Limits.FailRequests(0, 0, "", 0)
 	emu.ResetRequests()
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			for {
-				select {
-				case <-done:
-					return
-				default:
-					_, _ = cl.Get(ctx, root)
-				}
-			}
-		})
-	}
 
-	time.Sleep(11 * time.Second)
-	if n := len(emu.Requests()); n < 1 || n > 3 {
+	var n int
+	readAtOnce(cl, root, 11*time.Second, func() { n = len(emu.Requests()) })
+	if n < 1 || n > 3 {
 		t.Fatalf("at the lowest rate Drive got %d reads in 11 s, want 1 to 3", n)
 	}
 
 	time.Sleep(20 * time.Minute)
 	emu.ResetRequests()
-	time.Sleep(3 * time.Second)
-	if r, _ := emu.Limits.RatePeaks(); r < 15 || r > 22 {
+	var r int
+	readAtOnce(cl, root, 3*time.Second, func() { r, _ = emu.Limits.RatePeaks() })
+	if r < 15 || r > 22 {
 		t.Fatalf("twenty minutes after the refusals Drive gets up to %d reads in a second, want about 20", r)
 	}
 	time.Sleep(11 * time.Minute)
 	emu.ResetRequests()
-	time.Sleep(3 * time.Second)
-	close(done)
-	wg.Wait()
-	if r, _ := emu.Limits.RatePeaks(); r != 30 {
+	readAtOnce(cl, root, 3*time.Second, func() { r, _ = emu.Limits.RatePeaks() })
+	if r != 30 {
 		t.Fatalf("half an hour after the refusals Drive gets up to %d reads in a second, want 30", r)
 	}
+}
+
+func readAtOnce(cl *driveapi.Client, root string, d time.Duration, seen func()) {
+	ctx, cancel := context.WithCancel(driveapi.InBackground(context.Background()))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for ctx.Err() == nil {
+				_, _ = cl.Get(ctx, root)
+			}
+		})
+	}
+	time.Sleep(d)
+	seen()
+	cancel()
+	wg.Wait()
 }
 
 func TestRateFallsOnRefusals(t *testing.T) {

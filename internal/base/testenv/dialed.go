@@ -5,11 +5,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
-	"testing"
-	"time"
 )
-
-const dialedEnd = 10 * time.Second
 
 type dialed struct {
 	dialer interface {
@@ -53,21 +49,14 @@ func (d *dialed) dial(ctx context.Context, network, addr string) (net.Conn, erro
 	return dc, nil
 }
 
-func (d *dialed) end(tb testing.TB) {
-	tb.Helper()
+func (d *dialed) end() {
 	d.mu.Lock()
 	conns := d.conns
 	d.mu.Unlock()
 	for _, c := range conns {
 		_ = c.Conn.Close()
 	}
-	deadline := time.After(dialedEnd)
 	for _, c := range conns {
-		select {
-		case <-c.closed:
-		case <-deadline:
-			tb.Errorf("testenv: net/http did not close a connection to %s: a response left unread", c.RemoteAddr())
-			return
-		}
+		<-c.closed
 	}
 }

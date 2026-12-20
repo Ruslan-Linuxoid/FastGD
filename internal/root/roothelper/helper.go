@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/base/config"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/rootfiles"
@@ -52,6 +52,8 @@ type helper struct {
 	placesPath string
 
 	watchLimit int
+
+	watchClock clock.Clock
 
 	fault func(step string) error
 
@@ -100,6 +102,9 @@ func (h *helper) answer(req request) (reply, error) {
 		return h.backupStep(*req.Copy)
 	case copyCheck:
 		return h.answerCheck(*req.Copy)
+	case sourceSum:
+		sum, err := h.sumSource(req.Copy.Source)
+		return reply{MD5: sum}, err
 	}
 	p, seen, err := h.copyStep(*req.Copy)
 	return reply{Path: p, Seen: seen}, err
@@ -189,20 +194,6 @@ func (h *helper) mountDev() (uint64, error) {
 	return top.Dev, nil
 }
 
-func (h *helper) unbind(target string) error {
-	if h.isMountFolder(target) || !h.isOurs(target) {
-		return fmt.Errorf("nothing of the daemon is mounted at %s", target)
-	}
-	top, err := h.mountDev()
-	var st unix.Stat_t
-	ownMount := err == nil && unix.Stat(target, &st) == nil && st.Dev == top
-	if h.approvedFor(target, opBind) != nil && !ownMount {
-		return fmt.Errorf("%s is neither a place approved for a stream nor a folder of the mount at %s", target,
-			h.mountPoint)
-	}
-	return h.sys.unmount(target)
-}
-
 func (h *helper) isOurs(dir string) bool {
 	types, err := h.sys.typesAt(dir)
 	return err == nil && len(types) > 0 && types[len(types)-1] == mounttable.MountType
@@ -216,7 +207,7 @@ func (h *helper) mountOf(source string) (string, error) {
 	in := h.realIn()
 	rel, err := filepath.Rel(in, resolved)
 	first, _, _ := strings.Cut(rel, "/")
-	if err != nil || !strings.HasPrefix(first, config.MountPrefix) {
+	if err != nil || first == "" || first == "." || first == ".." {
 		return "", fmt.Errorf("%s is not inside a mount folder of the daemon in %s", source, h.mountIn)
 	}
 	return filepath.Join(in, first), nil
@@ -231,5 +222,5 @@ func (h *helper) realIn() string {
 
 func (h *helper) isMountFolder(dir string) bool {
 	dir = folderlist.PlaceOf(dir)
-	return filepath.Dir(dir) == h.realIn() && strings.HasPrefix(filepath.Base(dir), config.MountPrefix)
+	return filepath.Dir(dir) == h.realIn()
 }

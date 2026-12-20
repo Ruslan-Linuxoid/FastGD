@@ -31,7 +31,7 @@ func TestAKeptRefusalOrQuotaThatCannotBeReadFails(t *testing.T) {
 	if err := q.LoadDownloadRefusal(); err == nil {
 		t.Error("a refusal of a download that cannot be read is taken for none")
 	}
-	if _, _, err := q.Load(); err == nil {
+	if err := q.Load(); err == nil {
 		t.Error("a quota that cannot be read is taken for none")
 	}
 	if q.dl.quota.Load() != nil || q.dl.abusive.Load() != nil || q.last.Load() != nil {

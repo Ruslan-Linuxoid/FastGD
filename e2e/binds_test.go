@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,19 +17,10 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 )
 
-func (d *daemon) becomesFastgd() {
-	d.t.Helper()
-	openPath(d.t, d.dir)
-	if err := os.Chown(d.dir, daemonUID, daemonGID); err != nil {
-		d.t.Fatal(err)
-	}
-	d.user = "fastgd"
-}
-
 func (d *daemon) mountCmd(args ...string) (string, error) {
 	d.t.Helper()
 	all := append([]string{"mount", args[0], "--config", filepath.Join(d.dir, "config.toml")}, args[1:]...)
-	out, err := exec.CommandContext(context.Background(), daemonBin(d.t), all...).CombinedOutput()
+	out, err := rootCmd(context.Background(), daemonBin(d.t), all...).CombinedOutput()
 	return string(out), err
 }
 
@@ -54,7 +44,7 @@ func places(t *testing.T, d *daemon) string {
 			_ = d.cmd.Process.Signal(syscall.SIGTERM)
 			select {
 			case <-d.done:
-			case <-time.After(20 * time.Second):
+			case <-fast.After(onFast(20 * time.Second)):
 				_ = d.cmd.Process.Kill()
 				<-d.done
 			}
@@ -170,7 +160,7 @@ func TestTheBindingOfAFolderInTheTrashIsIgnored(t *testing.T) {
 	if mounted(at + "/docs") {
 		t.Fatal("an ignored binding came back")
 	}
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "status", "--config",
+	out, err := rootCmd(t.Context(), daemonBin(t), "status", "--config",
 		filepath.Join(d.dir, "config.toml")).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), at+"/docs is ignored, its folder is in Drive's trash") {
 		t.Fatalf("status: %v\n%s", err, out)
@@ -178,18 +168,16 @@ func TestTheBindingOfAFolderInTheTrashIsIgnored(t *testing.T) {
 }
 
 func TestOnlyTheHelperKeepsRoot(t *testing.T) {
-	addDaemonUser(t)
 	setFuseConf(t, "user_allow_other\n")
 	e := startEmu(t)
 	workDocs(e)
 	d := newDaemon(t, e)
-	d.becomesFastgd()
 	d.start()
-	requireUser(t, d.cmd.Process.Pid, daemonUID)
+	requireUser(t, d.cmd.Process.Pid, int(daemonUID))
 	at := places(t, d)
 	d.mustMount("add", "My Drive/Work/Docs", at+"/docs")
 	requireA(t, at+"/docs/a.txt")
-	requireUser(t, d.cmd.Process.Pid, daemonUID)
+	requireUser(t, d.cmd.Process.Pid, int(daemonUID))
 	kids := childrenOf(t, d.cmd.Process.Pid)
 	if len(kids) != 1 || !strings.Contains(cmdline(t, kids[0]), "bind-helper") {
 		t.Fatalf("the daemon runs %v", kids)

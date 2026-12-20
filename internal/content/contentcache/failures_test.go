@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/content/sparse"
@@ -63,7 +64,7 @@ func cachedFile(t *testing.T, cached bool) (*Cache, *refusing, *logLines, File) 
 		return sink(content[off : off+n])
 	}
 	c, err := New(Options{Queue: actionqueue.New(), Dir: dir, Records: rec, Size: 1 << 30, Source: downloadFunc(source),
-		Log: slog.New(slog.NewTextHandler(log, nil)), Clock: clock.Real{}, Disk: freeDisk(1 << 40)})
+		Log: slog.New(slog.NewTextHandler(log, nil)), Clock: clock.NewFake(time.Unix(0, 0)), Disk: freeDisk(1 << 40)})
 	if err != nil {
 		t.Fatal(err)
 	}

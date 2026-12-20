@@ -40,7 +40,8 @@ func lostFolder(tx database.Tx, dirs []string, now time.Time) (string, []stored.
 	var made []stored.Item
 	for _, dir := range append([]string{drivekinds.LostName}, dirs...) {
 		var have string
-		err := tx.QueryRow(`SELECT id FROM items WHERE parent = ? AND name = ? AND lost = 1 AND kind = ? AND trashed = 0`,
+		err := tx.QueryRow(`SELECT id FROM items
+			WHERE parent = ? AND name = ? AND lost = 1 AND kind = CAST(? AS INTEGER) AND trashed = 0`,
 			parent, dir, drivekinds.KindDir).Scan(&have)
 		if errors.Is(err, sql.ErrNoRows) {
 			if have, err = drivekinds.NewLocalKey(); err != nil {

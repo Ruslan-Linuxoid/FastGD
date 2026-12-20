@@ -58,7 +58,7 @@ type watcher struct {
 	counts map[string]int
 
 	told map[string]time.Time
-	held map[string]bool
+	held map[string]time.Time
 
 	refused refusedFolders
 
@@ -84,9 +84,9 @@ func newWatcher(host Host, conn io.Writer, table mountTable, paths pathLook, log
 		return nil, nil, fmt.Errorf("inotify: %w", err)
 	}
 	table.buf = make([]byte, eventsRead)
-	w = &watcher{ifd: ifd, clock: clock.Real{}, limit: cmp.Or(host.Limit(), maxWatchedDirs), enc: json.NewEncoder(conn),
-		dirs: map[int]watchedDir{}, shared: map[int][]watchedDir{}, told: map[string]time.Time{}, held: map[string]bool{},
-		counts: map[string]int{}, roots: map[string]watchedRoot{}, table: table,
+	w = &watcher{ifd: ifd, clock: host.Clock(), limit: cmp.Or(host.Limit(), maxWatchedDirs), enc: json.NewEncoder(conn),
+		dirs: map[int]watchedDir{}, shared: map[int][]watchedDir{}, told: map[string]time.Time{},
+		held: map[string]time.Time{}, counts: map[string]int{}, roots: map[string]watchedRoot{}, table: table,
 		refused: refusedFolders{seen: map[string]bool{}, log: log, every: BackupEvery}, log: log,
 		within: lookFor}
 	if stop, err = w.reading(host, paths); err != nil {
@@ -202,33 +202,4 @@ func (w *watcher) rootEvent(wd int, root string, mask uint32) {
 		w.dropWatch(wd)
 	}
 	w.tell(Event{Root: root, Error: why})
-}
-
-func (w *watcher) changed(root string) {
-	since := w.clock.Since(w.told[root])
-	if since >= TellEvery {
-		w.told[root] = w.clock.Now()
-		w.tell(Event{Root: root})
-		return
-	}
-	if w.held[root] {
-		return
-	}
-	w.held[root] = true
-	w.clock.AfterFunc(TellEvery-since, func() {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if _, watched := w.roots[root]; !w.held[root] || !watched {
-			return
-		}
-		w.held[root] = false
-		w.told[root] = w.clock.Now()
-		w.tell(Event{Root: root})
-	})
-}
-
-func (w *watcher) tell(ev Event) {
-	if err := w.enc.Encode(ev); err != nil {
-		return
-	}
 }

@@ -24,6 +24,15 @@ type Syncer interface {
 }
 
 func Serve(path string, daemon Syncer, binder Binder, log *slog.Logger) (stop func(), err error) {
+	return server{requestWait: requestWait}.serve(path, daemon, binder, log)
+}
+
+type server struct {
+	requestWait time.Duration
+	keyFrom     uint32
+}
+
+func (s server) serve(path string, daemon Syncer, binder Binder, log *slog.Logger) (stop func(), err error) {
 
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -36,6 +45,10 @@ func Serve(path string, daemon Syncer, binder Binder, log *slog.Logger) (stop fu
 		ln.Close()
 		return nil, err
 	}
+	return s.serveOn(ln, daemon, binder, log), nil
+}
+
+func (s server) serveOn(ln net.Listener, daemon Syncer, binder Binder, log *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var requests sync.WaitGroup
 	requests.Go(func() {
@@ -43,8 +56,9 @@ func Serve(path string, daemon Syncer, binder Binder, log *slog.Logger) (stop fu
 			requests.Go(func() {
 				defer conn.Close()
 
+				_ = conn.SetReadDeadline(clock.Real{}.Now().Add(s.requestWait))
 				defer context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(clock.Real{}.Now()) })()
-				answer(ctx, conn, daemon, binder, log)
+				s.answer(ctx, conn, daemon, binder, log)
 			})
 		})
 	})
@@ -55,7 +69,7 @@ func Serve(path string, daemon Syncer, binder Binder, log *slog.Logger) (stop fu
 			ln.Close()
 			requests.Wait()
 		})
-	}, nil
+	}
 }
 
 const acceptPause = 100 * time.Millisecond
@@ -82,13 +96,16 @@ func acceptAll(ln net.Listener, log *slog.Logger, serve func(net.Conn)) {
 
 const requestWait = 5 * time.Second
 
-func answer(ctx context.Context, conn net.Conn, daemon Syncer, binder Binder, log *slog.Logger) {
-	_ = conn.SetReadDeadline(clock.Real{}.Now().Add(requestWait))
+func (s server) answer(ctx context.Context, conn net.Conn, daemon Syncer, binder Binder, log *slog.Logger) {
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		return
 	}
 	req := strings.TrimSpace(line)
+	if text, ok := strings.CutPrefix(req, keyRequest); ok {
+		writeAnswer(conn, s.answerKey(conn, daemon, text))
+		return
+	}
 	if body, ok := strings.CutPrefix(req, mountRequest); ok {
 		ctx, cancel := whileOpen(ctx, conn)
 		defer cancel()
@@ -136,6 +153,8 @@ func parseSyncAnswer(line string) (left int, err error) {
 	return left, nil
 }
 
+var ErrNotRunning = errors.New("the daemon is not running")
+
 var ErrNoAnswer = errors.New("the daemon does not answer")
 
 type unanswered string
@@ -151,9 +170,13 @@ func ask(path, req string, wait time.Duration) (string, error) {
 			"with sudo -u fastgd (%w)", path, errors.Unwrap(err))
 	}
 	if err != nil {
-		return "", fmt.Errorf("the daemon is not running: nobody answers at %s (%w)", path, errors.Unwrap(err))
+		return "", fmt.Errorf("%w: nobody answers at %s (%w)", ErrNotRunning, path, errors.Unwrap(err))
 	}
 	defer conn.Close()
+	return converse(conn, req, wait)
+}
+
+func converse(conn net.Conn, req string, wait time.Duration) (string, error) {
 	if wait > 0 {
 		_ = conn.SetDeadline(clock.Real{}.Now().Add(wait))
 	}

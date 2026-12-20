@@ -54,6 +54,8 @@ type Keeper struct {
 	notTakenUp map[stored.Ino]bool
 
 	waiting atomic.Int64
+
+	found atomic.Pointer[func(*State)] `testhook:"OnFound"`
 }
 
 func New(o Options) *Keeper {
@@ -77,13 +79,18 @@ func (m *Keeper) State(it stored.Item) *State {
 
 func (m *Keeper) StateIf(ino stored.Ino) *State {
 	m.smu.Lock()
-	defer m.smu.Unlock()
-	return m.states[ino]
+	st := m.states[ino]
+	m.smu.Unlock()
+	if st != nil {
+		m.tellFound(st)
+	}
+	return st
 }
 
 func (m *Keeper) Lock(it stored.Item) *State {
 	for {
 		st := m.State(it)
+		m.tellFound(st)
 		st.Mu.Lock()
 		if !st.Released {
 			return st
@@ -134,4 +141,10 @@ func (m *Keeper) Busy(now time.Time, emptyIdle time.Duration) []stored.Ino {
 		st.Unlock()
 	}
 	return out
+}
+
+func (m *Keeper) tellFound(st *State) {
+	if found := m.found.Load(); found != nil {
+		(*found)(st)
+	}
 }

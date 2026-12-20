@@ -74,7 +74,7 @@ func (p *Policy) RefuseUnmarked(now time.Time, folder, what string) error {
 }
 
 func (p *Policy) RefuseMove(now time.Time, src stored.Item, dst string) error {
-	errno, inside := p.RefusedMove(src, dst)
+	errno, inside := p.refusedMove(src, dst)
 	switch {
 	case errno == 0:
 		return nil

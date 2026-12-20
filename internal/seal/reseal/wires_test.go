@@ -38,7 +38,11 @@ func TestAVersionFromDriveIsSealedAnewWithinTheSpreadTheDaemonIsTold(t *testing.
 		env.Emu.WriteFile(env.Emu.Root(), "w.txt", []byte("from the web"))
 		fstest.Poll(t, env)
 		it, now := fstest.Item(t, env, "w.txt"), env.Clock.Now()
-		want := now.Add(reseal.SendDelay(env.FS.Store(), it.ID, over))
+		delay, err := reseal.SendDelay(env.FS.Store(), it.ID, over)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := now.Add(delay)
 		if !it.ResealOnly || it.UploadAfter.Sub(want).Abs() > time.Second {
 			t.Fatalf("the version from Drive is reseal alone %v, due %v, want due %v in the spread of %v", it.ResealOnly,
 				it.UploadAfter, want, over)

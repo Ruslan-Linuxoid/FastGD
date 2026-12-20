@@ -8,11 +8,14 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/database"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/filetree"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/lostfound"
 )
 
-func (c *Resolver) strandedItem(it stored.Item) bool {
-	_, err := c.store.Path(it.ID)
-	return errors.Is(err, database.ErrNotShown)
+func (c *Resolver) hiddenBy(it stored.Item) error {
+	if _, err := c.store.Path(it.ID); errors.Is(err, database.ErrNotShown) {
+		return err
+	}
+	return nil
 }
 
 func (c *Resolver) moveStranded(ctx context.Context, it stored.Item, paths map[stored.Ino]string) {
@@ -77,14 +80,15 @@ func (c *Resolver) stranded(ctx context.Context, paths map[stored.Ino]string) {
 	}
 	var dirs []stored.Item
 	for _, it := range items {
-		if !c.strandedItem(it) {
+		hidden := c.hiddenBy(it)
+		if hidden == nil {
 			continue
 		}
 		if it.Kind == drivekinds.KindDir {
 			dirs = append(dirs, it)
 			continue
 		}
-		c.moveStranded(ctx, it, paths)
+		c.moveStranded(lostfound.WithHidden(ctx, hidden), it, paths)
 	}
 	c.forgetStrandedDirs(dirs)
 }

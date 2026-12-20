@@ -20,6 +20,10 @@ func seenOf(e roothelper.LocalEntry) seen {
 
 func (s seen) same(e roothelper.LocalEntry) bool { return s == seenOf(e) }
 
+func (k kept) untouched(e roothelper.LocalEntry) bool {
+	return k.Mtime != 0 && k.Size == e.Size && k.Mtime == e.Mtime
+}
+
 func (k kept) leftAt(e roothelper.LocalEntry, want string, sum func() (string, error)) bool {
 	if k.same(e) {
 		return true

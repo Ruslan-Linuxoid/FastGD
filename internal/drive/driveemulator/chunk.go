@@ -32,6 +32,10 @@ func (e *resumable) takeChunk(w http.ResponseWriter, r *http.Request, s *session
 		e.store.free(body)
 		return false
 	}
+	if cut {
+
+		body = body[:max(0, (from+int64(len(body)))/chunkUnit*chunkUnit-from)]
+	}
 
 	s.taking.Lock()
 	defer s.taking.Unlock()

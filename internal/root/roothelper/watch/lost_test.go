@@ -23,10 +23,10 @@ func watchedStand(t *testing.T, files map[string]string) (*watcher, watchStand) 
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	w.set(s.host, []Root{{Root: s.place, Source: source}})
-	ws.next(t, "the change of the place as its watch is set")
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}))
+	ws.next(t)
 	return w, ws
 }
 
@@ -36,14 +36,14 @@ func TestAFolderMovedWithinThePlaceIsWatchedUnderItsNewPath(t *testing.T) {
 	if err := os.Rename(filepath.Join(ws.place, "a"), filepath.Join(ws.place, "b")); err != nil {
 		t.Fatal(err)
 	}
-	ws.told()
+	ws.told(t)
 	for _, dir := range []string{"b/x", "b/c/y"} {
 		if err := os.Mkdir(filepath.Join(ws.place, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		ws.told()
+		ws.told(t)
 		ws.put(t, map[string]string{dir + "/g.txt": "g"})
-		if got := ws.told(); len(got) == 0 {
+		if got := ws.told(t); len(got) == 0 {
 			t.Fatalf("a write in %s, made after its folder moved, is told of by nothing", dir)
 		}
 	}
@@ -55,7 +55,7 @@ func TestAnOverflowWatchesTheFoldersMadeWhileTheEventsWereLost(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(ws.place, "n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ws.told()
+	ws.told(t)
 	w.mu.Lock()
 	for wd, d := range w.dirs {
 		if d.rel == "n" {
@@ -65,11 +65,23 @@ func TestAnOverflowWatchesTheFoldersMadeWhileTheEventsWereLost(t *testing.T) {
 	}
 	w.mu.Unlock()
 	w.event(ws.host, -1, unix.IN_Q_OVERFLOW, "")
-	ws.told()
+	ws.told(t)
 	ws.put(t, map[string]string{"n/f.txt": "f"})
-	if got := ws.told(); len(got) == 0 {
+	if got := ws.told(t); len(got) == 0 {
 		t.Fatal("a write in a folder made while the events were lost is told of by nothing")
 	}
+}
+
+func TestAPassAfterAnOverflowReturns(t *testing.T) {
+	t.Parallel()
+	w, ws := watchedStand(t, map[string]string{"a.txt": "a"})
+	ws.told(t)
+	w.event(ws.host, -1, unix.IN_Q_OVERFLOW, "")
+	ws.advanced = func() {
+		held := <-ws.barriers
+		ws.barriers <- held
+	}
+	ws.pass(t)
 }
 
 func TestAFailureOfTheSystemIsNoFolderLeftOut(t *testing.T) {

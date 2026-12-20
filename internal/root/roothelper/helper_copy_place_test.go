@@ -6,7 +6,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestACopyIsMadeInAFolderOfTheOwnerAlone(t *testing.T) {
@@ -67,11 +66,7 @@ func TestAPipeAtTheCopyHoldsNothingBack(t *testing.T) {
 			t.Error("a copy took the place of a pipe")
 		}
 	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a pipe at the copy held the step back")
-	}
+	<-done
 }
 
 func TestTheCheckOfAPlaceTellsTheRoom(t *testing.T) {

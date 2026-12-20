@@ -37,7 +37,7 @@ func KeepMachine(store *database.Store) (string, error) {
 	return id, store.SetState(statekeys.Machine, id)
 }
 
-func machine(store *database.Store) string {
-	id, _, _ := store.GetState(statekeys.Machine)
-	return id
+func machine(store *database.Store) (string, error) {
+	id, _, err := store.GetState(statekeys.Machine)
+	return id, err
 }

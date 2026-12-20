@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveemulator"
 )
@@ -91,10 +90,89 @@ func TestAMirrorToAStreamKeepsAFileOfTheSameSizeAndTime(t *testing.T) {
 		if !strings.Contains(out, "bound") {
 			t.Fatalf("mount mode stream answered %q", out)
 		}
-	case <-time.After(waitWithin):
+	case <-fast.After(onFast(waitWithin)):
 		t.Fatal("mount mode stream did not end")
 	}
 	if !holds(e, mirror, "s.txt", "SSSS") {
 		t.Fatal("the folder was bound before the file of the place was in Drive")
 	}
+}
+
+func TestAMirrorToAStreamTakesOffAGoogleDocWhoseRightsChanged(t *testing.T) {
+	e := startEmu(t)
+	mirror := e.Mkdir(e.Root(), "Mirror")
+	e.WriteGoogleFile(mirror, "Plan", "application/vnd.google-apps.document")
+	d := newDaemon(t, e)
+	d.start()
+	place := copyPlace(t, d, nil)
+	startMirror(t, d, "My Drive/Mirror", place)
+	link := filepath.Join(place, "Plan.gdoc")
+	waitThere(t, link)
+	fi, err := os.Stat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(link, fi.Mode().Perm()^0o004); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-startStream(t, d, place):
+		if !strings.Contains(out, "bound") {
+			t.Fatalf("mount mode stream answered %q", out)
+		}
+	case <-fast.After(onFast(waitWithin)):
+		t.Fatal("mount mode stream did not end")
+	}
+}
+
+func TestALinkToADocDeletedInDriveStaysWhenItsRightsChanged(t *testing.T) {
+	e := startEmu(t)
+	mirror := e.Mkdir(e.Root(), "Mirror")
+	doc := e.WriteGoogleFile(mirror, "Plan", "application/vnd.google-apps.document")
+	gone := e.WriteFile(mirror, "gone.txt", []byte("gggg"))
+	d := newDaemon(t, e)
+	d.start()
+	place := copyPlace(t, d, nil)
+	startMirror(t, d, "My Drive/Mirror", place)
+	link := filepath.Join(place, "Plan.gdoc")
+	waitPlace(t, place, "gone.txt", "gggg")
+	waitRecorded(t, d, place, "Plan.gdoc", "gone.txt")
+
+	d.stop()
+	fi, err := os.Stat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(link, fi.Mode().Perm()^0o004); err != nil {
+		t.Fatal(err)
+	}
+	e.Delete(doc)
+	e.Delete(gone)
+	d.start()
+
+	waitPlace(t, place, "gone.txt", "")
+	waitUnrecorded(t, d, place, "gone.txt")
+
+	d.stop()
+	if strings.Contains(d.out.String(), `msg="mirror Plan.gdoc"`) {
+		t.Fatalf("the pass failed a step of the link:\n%s", d.out)
+	}
+	if in := e.Children(mirror); len(in) > 0 {
+		t.Fatalf("Drive holds %v; want the link to stay at the place alone", in)
+	}
+	if _, err := os.Stat(link); err != nil {
+		t.Fatalf("the link left the place: %v", err)
+	}
+}
+
+func waitUnrecorded(t *testing.T, d *daemon, place string, names ...string) {
+	t.Helper()
+	waitFor(t, "the pass of the copy dropping "+strings.Join(names, ", "), func() bool {
+		state, ok := stateOf(t, d, place)
+		for _, name := range names {
+			_, there := state[name]
+			ok = ok && !there
+		}
+		return ok
+	})
 }

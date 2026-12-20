@@ -118,7 +118,7 @@ func TestReadsFromAGoingDownloadCountForThePiece(t *testing.T) {
 				time.Sleep(3 * time.Second)
 			}
 		}
-		beforeCheckDone(s.cache, slow)
+		setHook(s.cache, atOnly(stepCheckDone, slow))
 		s.emu.SetMediaDelay(2 * time.Second)
 		var readers sync.WaitGroup
 		for range 3 {

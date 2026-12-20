@@ -4,15 +4,15 @@ package e2e
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
 func syncNow(t *testing.T, d *daemon) (string, bool) {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "sync", "--config", filepath.Join(d.dir,
+	out, err := rootCmd(t.Context(), daemonBin(t), "sync", "--config", filepath.Join(d.dir,
 		"config.toml")).CombinedOutput()
 	return string(out), err == nil
 }
@@ -29,10 +29,28 @@ func TestSyncSendsWhatWaitsBeforeItReturns(t *testing.T) {
 	d.start()
 	f := syncTheOpenFile(t, e, d)
 
+	release := sync.OnceFunc(e.HoldUploads())
+	t.Cleanup(release)
 	if err := os.WriteFile(d.path("stuck.txt"), []byte("stuck"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, ok := syncNow(t, d)
+	waitFor(t, "the upload of stuck.txt to start", func() bool { return e.UploadsWaiting() > 0 })
+	if _, err := f.WriteString(", and more"); err != nil {
+		t.Fatal(err)
+	}
+	type synced struct {
+		out string
+		ok  bool
+	}
+	done := make(chan synced, 1)
+	go func() {
+		out, ok := syncNow(t, d)
+		done <- synced{out, ok}
+	}()
+	waitFor(t, "the sync to send the open file", func() bool { return e.UploadsWaiting() > 1 })
+	release()
+	res := <-done
+	out, ok := res.out, res.ok
 	if ok || !strings.Contains(out, "stuck.txt: ") || !strings.Contains(out,
 		"operations left that Drive did not take: 1") {
 		t.Fatalf("sync with a file Drive refuses: ok %v\n%s", ok, out)

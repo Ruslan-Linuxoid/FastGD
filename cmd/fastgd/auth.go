@@ -19,20 +19,22 @@ func authCmd(args []string) error {
 	fl := flag.NewFlagSet("auth", flag.ContinueOnError)
 	clientID := fl.String("client-id", "", "the JSON of an OAuth client of the type Desktop app; "+
 		"without it the key of the app FastGD the build carries")
-	token := fl.String("token", "", "the token file to write")
+	token := fl.String("token", "", "the token file to write, instead of giving the sign-in to the service")
 	listen := fl.String("listen", "127.0.0.1:0", "where the redirect of the sign-in is served")
+	fl.String("config", defaultConfig, "the config file of the service, which a sign-in without -token goes to")
 	if err := parseFlags(fl, args); err != nil {
 		return err
 	}
 	if *token == "" {
-		return badUsage(errors.New("-token is required"))
+
+		return setupCmd(args)
 	}
 	if fl.NArg() > 0 {
 		return badUsage(fmt.Errorf("auth takes no arguments, and got %q", fl.Args()))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	in, err := daemon.SignIn(ctx, *clientID, *token, *listen, os.Stdout)
+	in, err := daemon.SignIn(ctx, *clientID, *token, *listen, os.Stdout, nil)
 	if errors.Is(err, daemon.ErrNoAppClient) {
 		return errNoKeyForAuth
 	}

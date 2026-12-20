@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/Ruslan-Linuxoid/FastGD/internal/store/readcache"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/schema"
 )
 
@@ -44,7 +45,7 @@ func OpenForUpgrade(path string) (s *Store, version int, err error) {
 		return nil, 0, err
 	}
 	w.SetMaxOpenConns(1)
-	c := conn{w}
+	c := conn{DB: w, writes: &readcache.Writes{}}
 
 	if _, err := c.Exec(`CREATE TABLE IF NOT EXISTS touched (ino INTEGER PRIMARY KEY) WITHOUT ROWID`); err != nil {
 		w.Close()
@@ -54,7 +55,9 @@ func OpenForUpgrade(path string) (s *Store, version int, err error) {
 		w.Close()
 		return nil, 0, fmt.Errorf("open %s: %w", path, err)
 	}
-	return &Store{w: c, path: path}, version, nil
+	s = &Store{w: c, path: path, Listed: readcache.Listing{Writes: c.writes}}
+	s.Listed.Opened(path)
+	return s, version, nil
 }
 
 func (s *upgrade) Ready() error {
@@ -73,7 +76,7 @@ func (s *upgrade) Ready() error {
 		return err
 	}
 	r.SetMaxOpenConns(readConns)
-	s.r = conn{r}
+	s.r = conn{DB: r, prep: &readcache.Statements{}}
 	return nil
 }
 
@@ -121,6 +124,9 @@ func createSchema(s *Store) error {
 func (s *Store) Close() error {
 	var err error
 	if s.r.DB != nil {
+		if s.r.prep != nil {
+			s.r.prep.Close()
+		}
 		err = s.r.Close()
 	}
 	if werr := s.w.Close(); err == nil {

@@ -129,18 +129,17 @@ func TestARefusedDownloadIsKeptUntilItGoesThrough(t *testing.T) {
 	}
 }
 
-func TestQuotaOfAnOlderBuildHasNoFiles(t *testing.T) {
+func TestQuotaOfAnOlderBuildReadsWithoutItsFiles(t *testing.T) {
 	t.Parallel()
 	store := quotaStore(t, "100 40")
-	limit, usage, _, filesKnown, ok, _ := keptQuota(store)
-	if !ok || limit != 100 || usage != 40 || filesKnown {
-		t.Fatalf("the old quota reads as %d %d, files known %v, ok %v", limit, usage, filesKnown, ok)
+	if limit, usage, ok, _ := keptQuota(store); !ok || limit != 100 || usage != 40 {
+		t.Fatalf("the quota reads as %d %d, ok %v", limit, usage, ok)
 	}
 	if err := store.SetState(statekeys.Quota, "100 40 30"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, files, filesKnown, ok, _ := keptQuota(store); !ok || !filesKnown || files != 30 {
-		t.Fatalf("the quota reads files %d, known %v, ok %v", files, filesKnown, ok)
+	if limit, usage, ok, _ := keptQuota(store); !ok || limit != 100 || usage != 40 {
+		t.Fatalf("the quota of an older build reads as %d %d, ok %v", limit, usage, ok)
 	}
 }
 

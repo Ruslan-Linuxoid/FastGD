@@ -70,18 +70,20 @@ func requireChangesOfAttributesAreNotKept(t *testing.T, d *daemon, when time.Tim
 	if err := os.Chtimes(d.path("Archive/report-2025.txt"), when, when); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(d.path("Archive/report-2025.txt"), 0o600); err != nil {
+	if err := os.Chmod(d.path("Archive/report-2025.txt"), 0o644); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}
-	if err := os.Chown(d.path("Archive/report-2025.txt"), 1, 1); err != nil {
-		t.Fatalf("chown: %v", err)
-	}
+	asRoot(t, "only root gives a file to another user", func() {
+		if err := os.Chown(d.path("Archive/report-2025.txt"), 1, 1); err != nil {
+			t.Fatalf("chown: %v", err)
+		}
+	})
 	fi, err := os.Stat(d.path("Archive/report-2025.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	st := fi.Sys().(*syscall.Stat_t)
-	if fi.Mode() != 0o644 || st.Uid != testUID || st.Gid != testGID || !fi.ModTime().Equal(when) {
+	if fi.Mode() != 0o600 || st.Uid != testUID || st.Gid != testGID || !fi.ModTime().Equal(when) {
 		t.Fatalf("after chmod, chown and utimes: mode %v, %d:%d, mtime %v", fi.Mode(), st.Uid, st.Gid, fi.ModTime())
 	}
 }

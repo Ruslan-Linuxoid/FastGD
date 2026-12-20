@@ -84,7 +84,7 @@ func startEmuWithLateDownload(t *testing.T) (*emu, *atomic.Pointer[string]) {
 
 		id := late.Load()
 		if id != nil && r.URL.Query().Get("alt") == "media" && strings.Contains(r.URL.Path+"/", "/files/"+*id+"/") {
-			time.Sleep(3 * time.Second)
+			fast.Sleep(onFast(3 * time.Second))
 		}
 		e.ServeHTTP(w, r)
 	}))
@@ -106,6 +106,7 @@ func TestADownloadCopyLiesAtItsPlace(t *testing.T) {
 	e.Mkdir(docs, "empty")
 	e.WriteGoogleFile(docs, "Plan", "application/vnd.google-apps.document")
 	d := newDaemon(t, e)
+	d.openModes()
 
 	umask := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(umask) })
@@ -217,12 +218,10 @@ func TestADownloadCopyNeedsRoom(t *testing.T) {
 }
 
 func TestADownloadCopyGoesIntoAClosedHome(t *testing.T) {
-	addDaemonUser(t)
 	setFuseConf(t, "user_allow_other\n")
 	e := startEmu(t)
 	workDocs(e)
 	d := newDaemon(t, e)
-	d.becomesFastgd()
 	d.start()
 	at := places(t, d)
 	home := filepath.Join(at, "home")
@@ -237,5 +236,5 @@ func TestADownloadCopyGoesIntoAClosedHome(t *testing.T) {
 		t.Fatalf("mount add answered %q", out)
 	}
 	waitContent(t, filepath.Join(home, "Drive", "Docs", "a.txt"), "a")
-	requireCopyFile(t, filepath.Join(home, "Drive", "Docs", "a.txt"), 0o644, time.Time{})
+	requireCopyFile(t, filepath.Join(home, "Drive", "Docs", "a.txt"), 0o600, time.Time{})
 }

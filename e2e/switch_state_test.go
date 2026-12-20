@@ -17,9 +17,9 @@ const stateAfter = 30 * time.Second
 
 func keepingState(t *testing.T, d *daemon, place string, cond func() bool) func() bool {
 	t.Helper()
-	at := time.Now().Add(stateAfter)
+	at := fast.Now().Add(onFast(stateAfter))
 	return func() bool {
-		if !at.IsZero() && time.Now().After(at) {
+		if !at.IsZero() && fast.Now().After(at) {
 			keepSwitchState(t, d, place)
 			at = time.Time{}
 		}
@@ -28,6 +28,13 @@ func keepingState(t *testing.T, d *daemon, place string, cond func() bool) func(
 }
 
 func keepSwitchState(t *testing.T, d *daemon, place string) {
+	t.Helper()
+	asRoot(t, "the record of a failed test shows the cache of the service and root's lists", func() {
+		writeSwitchState(t, d, place)
+	})
+}
+
+func writeSwitchState(t *testing.T, d *daemon, place string) {
 	t.Helper()
 	w, done := daemonLog(t, io.Discard)
 	defer done()

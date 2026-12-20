@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/linkedfolders"
@@ -33,14 +32,14 @@ type fakeBinder struct {
 
 	begunAtChange []rootfiles.Switch
 
-	takes time.Duration
+	heard chan struct{}
 
 	calledOff chan error
 }
 
-func (b *fakeBinder) Add(_ context.Context, path, target string, mode folderlist.Mode,
+func (b *fakeBinder) Add(ctx context.Context, path, target string, mode folderlist.Mode,
 	sealed bool) (linkedfolders.Added, error) {
-	return linkedfolders.AddedBound, b.change(func() {
+	return linkedfolders.AddedBound, b.change(ctx, func() {
 		b.rows = append(b.rows, linkedfolders.Listed{Row: folderlist.Row{Target: target, Mode: mode, Sealed: sealed},
 			Path: path})
 	})
@@ -52,7 +51,7 @@ func (b *fakeBinder) Remove(ctx context.Context, target string) error {
 		b.calledOff <- ctx.Err()
 		return ctx.Err()
 	}
-	return b.change(func() {
+	return b.change(ctx, func() {
 		b.rows = slices.DeleteFunc(b.rows, func(r linkedfolders.Listed) bool { return r.Target == target })
 	})
 }
@@ -60,6 +59,12 @@ func (b *fakeBinder) Remove(ctx context.Context, target string) error {
 func (b *fakeBinder) List(context.Context) ([]linkedfolders.Listed, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.heard != nil {
+		select {
+		case b.heard <- struct{}{}:
+		default:
+		}
+	}
 	b.atList = append(b.atList, readPlaces(b.places))
 	for i := range b.rows {
 		if n := len(b.atList) - 2; b.rows[i].ToStream && n >= 0 && n < len(b.steps) {
@@ -72,8 +77,8 @@ func (b *fakeBinder) List(context.Context) ([]linkedfolders.Listed, error) {
 	return slices.Clone(b.rows), nil
 }
 
-func (b *fakeBinder) SetMode(_ context.Context, target string, mode folderlist.Mode) (string, error) {
-	return "the mode is " + mode.Name(), b.change(func() {
+func (b *fakeBinder) SetMode(ctx context.Context, target string, mode folderlist.Mode) (string, error) {
+	return "the mode is " + mode.Name(), b.change(ctx, func() {
 		for i := range b.rows {
 			if b.rows[i].Target == target {
 				b.rows[i].Mode, b.rows[i].ToStream = mode, mode == folderlist.Stream && b.bindAtList > 0
@@ -82,12 +87,24 @@ func (b *fakeBinder) SetMode(_ context.Context, target string, mode folderlist.M
 	})
 }
 
-func (b *fakeBinder) SetSealed(context.Context, string, bool) error { return b.change(func() {}) }
+func (b *fakeBinder) SetSealed(ctx context.Context, _ string, _ bool) error {
+	return b.change(ctx, func() {})
+}
 
-func (b *fakeBinder) SetDriveSealed(bool) error { return b.change(func() {}) }
+func (b *fakeBinder) SetDriveSealed(bool) error { return b.change(context.Background(), func() {}) }
 
-func (b *fakeBinder) change(do func()) error {
-	time.Sleep(b.takes)
+func (b *fakeBinder) change(ctx context.Context, do func()) error {
+	if b.heard != nil {
+		select {
+		case <-b.heard:
+		default:
+		}
+		select {
+		case <-b.heard:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.atChange, b.begunAtChange = readPlaces(b.places), begunIn(b.places)

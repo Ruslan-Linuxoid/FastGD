@@ -43,7 +43,7 @@ func (f *files) Create(parent uint64, name string, flags uint32) (Attr, uint64, 
 	if err != nil {
 		return Attr{}, 0, unmade(err)
 	}
-	return f.look.attr(it), fh, nil
+	return f.look.attrOf(it, ""), fh, nil
 }
 
 func (f *files) Mkdir(parent uint64, name string) (Attr, error) {
@@ -51,7 +51,7 @@ func (f *files) Mkdir(parent uint64, name string) (Attr, error) {
 	if err != nil {
 		return Attr{}, err
 	}
-	return f.look.attr(it), nil
+	return f.look.attrOf(it, ""), nil
 }
 
 func (f *files) create(parent uint64, name string, kind drivekinds.Kind) (stored.Item, error) {

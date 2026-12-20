@@ -40,7 +40,7 @@ func TestAMoveIsToldByTheMarksAboveIt(t *testing.T) {
 		case c.crosses:
 			want = syscall.EXDEV
 		}
-		if refusal, inside := p.RefusedMove(c.src, c.to); refusal != want || inside != c.inside {
+		if refusal, inside := p.refusedMove(c.src, c.to); refusal != want || inside != c.inside {
 			t.Errorf("%s: the move is refused with %v and %q inside, want %v and %q", name, error(refusal), inside,
 				error(want), c.inside)
 		}

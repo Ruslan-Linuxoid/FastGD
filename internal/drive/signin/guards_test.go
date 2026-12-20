@@ -28,7 +28,7 @@ func startLoginHooked(t *testing.T, cfg *oauth2.Config, handedOver func(step str
 	out, w := io.Pipe()
 	done := make(chan login, 1)
 	go func() {
-		tok, err := loginHooked(t.Context(), cfg, "127.0.0.1:0", w, http.DefaultClient, handedOver)
+		tok, err := loginHooked(t.Context(), cfg, "127.0.0.1:0", w, nil, http.DefaultClient, handedOver)
 		_ = w.Close()
 		done <- login{tok, err}
 	}()

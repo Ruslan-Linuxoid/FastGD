@@ -33,7 +33,7 @@ func (p *Policy) Mark(ctx context.Context, drive drive, id string) error {
 	switch {
 	case p.ownApp:
 		return errOwnApp
-	case p.key == nil:
+	case p.key.Load() == nil:
 		return fmt.Errorf("%w: %w", errSealNoKey, p.keyErr)
 	}
 	if err := p.myFolder(id); err != nil {

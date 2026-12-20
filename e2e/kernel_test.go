@@ -18,16 +18,18 @@ import (
 
 func (d *daemon) inDB(queries ...string) {
 	d.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(d.cache, "meta.db"))
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	defer db.Close()
-	for _, q := range queries {
-		if _, err := db.ExecContext(d.t.Context(), q); err != nil {
-			d.t.Fatal(q, err)
+	asService(d.t, "the database is in the cache of the service, and the daemon opens it after", func() {
+		db, err := sql.Open("sqlite", filepath.Join(d.cache, "meta.db"))
+		if err != nil {
+			d.t.Fatal(err)
 		}
-	}
+		defer db.Close()
+		for _, q := range queries {
+			if _, err := db.ExecContext(d.t.Context(), q); err != nil {
+				d.t.Fatal(q, err)
+			}
+		}
+	})
 }
 
 func failing(status, path string) bool { return strings.Contains(status, "\n  My Drive/"+path+"\n") }
@@ -42,7 +44,7 @@ func TestUndoneChangesShowOnOpenFiles(t *testing.T) {
 	timed, w, edited, was := openTheTimedAndTheEditedFile(t, d)
 	e.Update(id, func(f *driveemulator.File) { f.CannotModify = true })
 	waitFor(t, "the mode of a file its owner made read-only", func() bool {
-		return permOf(t, edited) == 0o444
+		return permOf(t, edited) == 0o400
 	})
 
 	e.SetUploadFault(func(string) int { return 400 })
@@ -65,7 +67,7 @@ func TestUndoneChangesShowOnOpenFiles(t *testing.T) {
 		return err == nil && fi.ModTime().Equal(was.ModTime())
 	})
 	waitFor(t, "the mode of the local version on the open file", func() bool {
-		return permOf(t, edited) == 0o644
+		return permOf(t, edited) == 0o600
 	})
 }
 
@@ -144,16 +146,27 @@ func TestSizeTakenUpAfterTheStartShowsThroughTheKernel(t *testing.T) {
 	if n := size(); n != 100000 {
 		t.Fatalf("scenario not built: before the file is taken up it shows %d bytes", n)
 	}
-	if err := os.Remove(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(away, dir); err != nil {
-		t.Fatal(err)
-	}
+	asService(t, "the content comes back into the cache of the service as a later run finds it", func() {
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(away, dir); err != nil {
+			t.Fatal(err)
+		}
+	})
 	waitFor(t, "the size the content has on the disk", func() bool { return size() == 150000 })
 }
 
 func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
+	t.Helper()
+	away = filepath.Join(serviceDir(t, filepath.Join(d.dir, "aside")), "away")
+	asService(t, "a killed run of the service leaves its cache so", func() {
+		dir = hideContent(t, d, away)
+	})
+	return dir, away
+}
+
+func hideContent(t *testing.T, d *daemon, away string) string {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(d.cache, "meta.db"))
 	if err != nil {
@@ -166,7 +179,7 @@ func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
 		t.Fatal(err)
 	}
 
-	dir = filepath.Dir(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
+	dir := filepath.Dir(contentcache.PathIn(filesystem.ContentDir(d.cache), id))
 	fd, err := os.OpenFile(filepath.Join(dir, id), os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -176,26 +189,27 @@ func hideTheContentAfterAnAppend(t *testing.T, d *daemon) (dir, away string) {
 	}
 	fd.Close()
 
-	away = filepath.Join(d.dir, "away")
 	if err := os.Rename(dir, away); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(dir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return dir, away
+	return dir
 }
 
 func sizeInDatabase(t *testing.T, d *daemon, name string) int64 {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cache, "meta.db")+"?mode=ro")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var n int64
-	if err := db.QueryRowContext(t.Context(), `SELECT size FROM items WHERE name = ?`, name).Scan(&n); err != nil {
-		return -1
-	}
+	n := int64(-1)
+	asService(t, "the database is in the cache of the service", func() {
+		db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cache, "meta.db")+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.QueryRowContext(t.Context(), `SELECT size FROM items WHERE name = ?`, name).Scan(&n); err != nil {
+			n = -1
+		}
+	})
 	return n
 }

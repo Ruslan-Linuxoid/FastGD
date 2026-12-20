@@ -70,11 +70,6 @@ func (c *Cache) DirtyOver() int64 {
 	return c.room.DirtyOver()
 }
 
-func (c *Cache) SetDriveFiles(n int64) {
-	c.room.SetDriveFiles(n)
-	c.ev.refresh(true)
-}
-
 func (c *Cache) RoomFor(n int64) bool { return c.room.RoomFor(n, c.Held()) }
 
 func (c *Cache) Held() int64 {

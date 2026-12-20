@@ -80,6 +80,46 @@ func (h *helper) openAbove(target string) (*os.File, error) {
 	return above, nil
 }
 
+func (h *helper) unbind(target string) error {
+	above, err := openAboveAsIs(target)
+	if err != nil {
+		return err
+	}
+	defer above.Close()
+	name := filepath.Base(target)
+	if h.isMountFolder(target) || !h.isOurs(target) {
+		return fmt.Errorf("nothing of the daemon is mounted at %s", target)
+	}
+	top, err := h.mountDev()
+	var st unix.Stat_t
+	ownMount := err == nil && unix.Fstatat(int(above.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil &&
+		st.Dev == top
+	if h.approvedFor(target, opBind) != nil && !ownMount {
+		return fmt.Errorf("%s is neither a place approved for a stream nor a folder of the mount at %s", target,
+			h.mountPoint)
+	}
+	return h.sys.unmount(filepath.Join(fdPath(above), name))
+}
+
+func openAboveAsIs(target string) (*os.File, error) {
+	name := filepath.Base(target)
+	if !filepath.IsAbs(target) || target != filepath.Clean(target) || name == "/" {
+		return nil, fmt.Errorf("%s: not a clean absolute path", target)
+	}
+	dir := filepath.Dir(target)
+	fd, err := unix.Openat2(unix.AT_FDCWD, dir, &unix.OpenHow{
+		Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: fromRoot})
+	if err != nil {
+		return nil, fmt.Errorf("%s: the folder it is in is not there, or a link is on the way to it: %w", target, err)
+	}
+	above := os.NewFile(uintptr(fd), dir)
+	if at, err := os.Readlink(fdPath(above)); err != nil || at != dir {
+		above.Close()
+		return nil, fmt.Errorf("%s: the folder it is in moved", target)
+	}
+	return above, nil
+}
+
 func (h *helper) checkFree(above, place *os.File, target string, over bool) error {
 	var up, in unix.Statx_t
 	if h.sys.statx(int(above.Fd()), &up) != nil || h.sys.statx(int(place.Fd()), &in) != nil {
@@ -110,8 +150,6 @@ func (h *helper) checkFree(above, place *os.File, target string, over bool) erro
 	}
 	return nil
 }
-
-func (h *helper) bind(source, target string) error { return h.bindWith(source, target, false) }
 
 func (h *helper) ownerFolder(fd int, target string) error {
 	var st unix.Stat_t

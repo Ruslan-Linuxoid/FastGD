@@ -2,8 +2,10 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -13,6 +15,11 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/daemon"
 )
 
+const (
+	noSignIn = "sign-in:      none yet: run fastgd"
+	noOwner  = "owner:        none yet: run fastgd"
+)
+
 func statusCmd(args []string) error {
 	cfg, err := loadConfig("status", args, nil)
 	if err != nil {
@@ -20,6 +27,16 @@ func statusCmd(args []string) error {
 	}
 	now := clock.Real{}.Now()
 	st, err := daemon.ReadStatus(cfg.CacheDir, now)
+	if _, serr := os.Stat(cfg.TokenFile); err != nil && errors.Is(serr, fs.ErrNotExist) {
+
+		fmt.Fprintln(os.Stdout, noSignIn)
+		return nil
+	}
+	if !cfg.HasOwner {
+
+		fmt.Fprintln(os.Stdout, noOwner)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -101,7 +118,7 @@ func printNotices(w io.Writer, st daemon.Status, copies int) {
 		fmt.Fprintf(w, "uploads:      refused, writes of content get a read-only error: %s\n", st.UploadsRefused)
 	}
 	if !st.LoginNeeded.IsZero() {
-		fmt.Fprintf(w, "sign-in:      refused since %s: run fastgd auth; changes made here wait\n",
+		fmt.Fprintf(w, "sign-in:      refused since %s: run fastgd; changes made here wait\n",
 			when(st.LoginNeeded))
 	}
 }
@@ -111,7 +128,6 @@ const byCacheSize = "cache_size"
 var limitCauses = map[string]string{
 	byCacheSize: byCacheSize,
 	"disk":      "the room on the disk of the cache",
-	"drive":     "the files in Drive",
 }
 
 func printUsage(w io.Writer, st daemon.Status, held, size int64, now time.Time) {
@@ -119,7 +135,11 @@ func printUsage(w io.Writer, st daemon.Status, held, size int64, now time.Time) 
 	if st.CacheLimitBy == "" {
 		limit, by = size, byCacheSize
 	}
-	fmt.Fprintf(w, "cache:        %s of %s, set by %s\n", bytesText(held), bytesText(limit), by)
+	if by == byCacheSize && limit == 0 {
+		fmt.Fprintf(w, "cache:        %s, its limit not worked out yet\n", bytesText(held))
+	} else {
+		fmt.Fprintf(w, "cache:        %s of %s, set by %s\n", bytesText(held), bytesText(limit), by)
+	}
 	if st.LastPoll.IsZero() {
 		fmt.Fprintln(w, "last poll:    never")
 	} else {

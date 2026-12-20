@@ -76,39 +76,35 @@ type daemon struct {
 	helperLog string
 
 	readOnly bool
+	starting func(out *syncBuffer)
 }
 
 func newDaemon(t *testing.T, e *emu) *daemon {
 	t.Helper()
-
-	dir := t.TempDir()
-	return newDaemonIn(t, e, dir, "/dev/null", filepath.Join(dir, "token.json"))
+	return newServiceDaemon(t, e, t.TempDir())
 }
 
 func newDaemonIn(t *testing.T, e *emu, dir, clientID, token string) *daemon {
 	t.Helper()
-
-	d := &daemon{t: t, emu: e, dir: dir, mnt: config.MountFolder(dir, driveemulator.Email), cache: filepath.Join(dir,
-		"cache")}
+	in := machineMountIn(t)
+	d := &daemon{t: t, emu: e, dir: dir, mnt: config.MountFolder(in, driveemulator.Email),
+		cache: serviceDir(t, filepath.Join(dir, "cache")), user: serviceUser}
 	client := ""
 	if clientID != "" {
 		client = fmt.Sprintf("client_id_file = %q\n", clientID)
 	}
-	cfg := fmt.Sprintf(`mount_in = %q
-cache_dir = %q
+	cfg := packageConfig(t, in, fmt.Sprintf(`cache_dir = %q
 cache_size = "1G"
 %stoken_file = %q
-uid = %d
-gid = %d
-file_mode = "0644"
-dir_mode = "0755"
 places = %q
 places_moved = %q
-`, d.dir, d.cache, client, token, testUID, testGID, filepath.Join(dir, "helper", "places.json"),
-		filepath.Join(t.TempDir(), "places.moved"))
+`, d.cache, client, token, filepath.Join(dir, "helper", "places.json"),
+		filepath.Join(rootDir(t, filepath.Join(dir, "moved")), "places.moved")))
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(func() { rooted(t, func() { _ = os.RemoveAll(dir) }) })
 	t.Cleanup(d.cleanup)
 	return d
 }
@@ -143,6 +139,7 @@ func (d *daemon) start() {
 		go followHelper(d.helperLog, d.out, d.done)
 	}
 	go waitEnd(d.cmd, d.out, logged, d.done)
+	go d.whileStarting()
 	select {
 	case <-ready:
 		if !liveMount(d.mnt) {
@@ -150,7 +147,7 @@ func (d *daemon) start() {
 		}
 	case <-d.done:
 		d.t.Fatalf("daemon exited before it was ready (%v):\n%s", d.cmd.ProcessState, d.out)
-	case <-time.After(cmp.Or(d.readyIn, 30*time.Second)):
+	case <-fast.After(onFast(cmp.Or(d.readyIn, 30*time.Second))):
 		d.t.Fatalf("no READY=1 after %v:\n%s", cmp.Or(d.readyIn, 30*time.Second), d.out)
 	}
 }
@@ -171,7 +168,7 @@ func waitForReady(conn *net.UnixConn, ready chan<- struct{}) {
 
 func (d *daemon) command() *exec.Cmd {
 	d.skipWithoutHooks()
-	cmd := exec.CommandContext(context.Background(), daemonBin(d.t), "run", "--config", filepath.Join(d.dir,
+	cmd := rootCmd(context.Background(), daemonBin(d.t), "run", "--config", filepath.Join(d.dir,
 		"config.toml"), "--write="+strconv.FormatBool(!d.readOnly))
 
 	var timers []string
@@ -215,7 +212,7 @@ func (d *daemon) stop() {
 	}
 	select {
 	case <-d.done:
-	case <-time.After(20 * time.Second):
+	case <-fast.After(onFast(20 * time.Second)):
 		d.t.Fatalf("daemon did not exit after SIGTERM:\n%s", d.out)
 	}
 	if code := d.cmd.ProcessState.ExitCode(); code != 0 {

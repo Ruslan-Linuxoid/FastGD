@@ -51,6 +51,7 @@ func TestThePlacesOfTheOldListAreToldOnceAndNotApproved(t *testing.T) {
 	if err := places.Allows(place, folderlist.Download); !errors.Is(err, folderlist.ErrNotApproved) {
 		t.Fatalf("a row of the old list is approved: %v", err)
 	}
+	requireAlone(t, mark)
 	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
 		t.Fatal(err)
 	}
@@ -81,5 +82,12 @@ func TestARefusedAddKeepsTheOtherApprovalsOfItsPlace(t *testing.T) {
 	}
 	if err := places.Allows(place, folderlist.Backup); !errors.Is(err, folderlist.ErrNotApproved) {
 		t.Fatalf("the approval taken off stays: %v", err)
+	}
+}
+
+func requireAlone(t *testing.T, mark string) {
+	t.Helper()
+	if in, err := os.ReadDir(filepath.Dir(mark)); err != nil || len(in) != 1 || in[0].Name() != filepath.Base(mark) {
+		t.Fatalf("the folder of the mark holds %v, %v; want the mark alone", in, err)
 	}
 }

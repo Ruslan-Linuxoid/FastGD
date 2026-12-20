@@ -79,7 +79,10 @@ func (w *Walks) Renew(ctx context.Context, ids []string) {
 		w.mu.Lock()
 		due := now.Sub(w.written[id]) >= walkRenew
 		w.mu.Unlock()
-		if due && w.write(ctx, id, w.mark(now)) {
+		if !due {
+			continue
+		}
+		if mark, ok := w.mark(now); ok && w.write(ctx, id, mark) {
 			w.mu.Lock()
 			w.written[id] = now
 			w.mu.Unlock()
@@ -130,7 +133,12 @@ func (w *Walks) othersFresh(ctx context.Context, id string) bool {
 		return false
 	}
 	m, at, ok := parseWalk(v)
-	return ok && m != machine(w.store) && w.clock.Now().Sub(at) < walkFresh
+	if !ok {
+		return false
+	}
+
+	mine, known := w.machine()
+	return !known || m != mine && w.clock.Now().Sub(at) < walkFresh
 }
 
 func (w *Walks) write(ctx context.Context, id, v string) bool {
@@ -151,8 +159,18 @@ func (w *Walks) write(ctx context.Context, id, v string) bool {
 	return true
 }
 
-func (w *Walks) mark(now time.Time) string {
-	return machine(w.store) + " " + strconv.FormatInt(now.Unix(), 10)
+func (w *Walks) mark(now time.Time) (string, bool) {
+	m, ok := w.machine()
+	return m + " " + strconv.FormatInt(now.Unix(), 10), ok
+}
+
+func (w *Walks) machine() (string, bool) {
+	m, err := machine(w.store)
+	if err != nil {
+		w.log.Warn("read the id of this machine", "err", err)
+		return "", false
+	}
+	return m, true
 }
 
 func (w *Walks) startClaims(seals Seals, now time.Time) {
@@ -169,9 +187,13 @@ func (w *Walks) startClaims(seals Seals, now time.Time) {
 		if err != nil || slices.Contains(switching, id) || Walk(w.store, it, sends, none) == 0 {
 			continue
 		}
+		mine, known := w.machine()
+		if !known {
+			return
+		}
 		w.mu.Lock()
 		if _, on := w.claims[id]; !on {
-			w.claims[id] = claim{at: now.Add(spread(machine(w.store), id, w.claimSpread))}
+			w.claims[id] = claim{at: now.Add(spread(mine, id, w.claimSpread))}
 		}
 		w.mu.Unlock()
 	}
@@ -192,8 +214,8 @@ func (w *Walks) claimStep(ctx context.Context, id string, now time.Time,
 		return
 	}
 	if cl.mine == "" {
-		mine := w.mark(now)
-		if w.othersFresh(ctx, id) || !w.write(ctx, id, mine) {
+		mine, known := w.mark(now)
+		if !known || w.othersFresh(ctx, id) || !w.write(ctx, id, mine) {
 			w.forget(id)
 			return
 		}

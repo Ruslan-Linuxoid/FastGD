@@ -201,6 +201,12 @@ func TestWhatAMirrorDecidesOfAFileDeletedInDrive(t *testing.T) {
 			action{do: toDrive, dest: "a.txt", sum: true}},
 		"an older record, the same file": {pair{l: chmodded, rec: older, sum: md5A},
 			action{do: delAtPlace}},
+
+		"a file of no md5, rewritten in its size and time": {pair{l: chmodded, rec: &kept{seen: leftSeen}},
+			action{do: toDrive, dest: "a.txt", sum: true}},
+
+		"a link to a Google Doc whose rights changed": {pair{l: &roothelper.LocalEntry{Rel: "a.gdoc", Size: 4,
+			Mtime: 1, Ctime: 7, Ino: 3}, rec: &kept{seen: leftSeen, MD5: "2025-01-02"}}, action{do: keep}},
 	})
 }
 
@@ -229,5 +235,19 @@ func TestWhatAMirrorDecidesOfAFolder(t *testing.T) {
 		"taken off for a stream": {pair{d: inD, rec: had, toStream: true}, action{do: goneDir}},
 		"gone from Drive":        {pair{l: atP, rec: had}, action{do: goneDir, rel: "a.txt"}},
 		"gone from both":         {pair{rec: had}, action{do: forget}},
+	})
+}
+
+func TestAMirrorSendsAChangeOfAFileOnItsWayOfNoMD5(t *testing.T) {
+	t.Parallel()
+	fresh := &folderlist.CopyEntry{Path: "a.txt", ID: "a", Version: "0", Ahead: true}
+	requireDecisions(t, decideMirror, map[string]struct {
+		p    pair
+		want action
+	}{
+		"changed at the place": {pair{d: fresh, l: edited, rec: &kept{seen: leftSeen, MD5: md5A, Content: md5A},
+			sum: md5B}, action{do: toDrive, dest: "a.txt", replace: true, sum: true}},
+		"as left": {pair{d: fresh, l: asLeft, rec: &kept{seen: leftSeen, MD5: md5A, Content: md5A}, sum: md5A},
+			action{do: keep}},
 	})
 }

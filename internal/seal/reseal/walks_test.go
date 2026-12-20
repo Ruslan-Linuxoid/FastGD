@@ -1,6 +1,7 @@
 package reseal
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -211,4 +212,20 @@ func TestTheMarkOfAWalkWaitsForTheActionsOfItsFolder(t *testing.T) {
 			t.Fatal("the walk wrote no mark once the change of the root was done")
 		}
 	})
+}
+
+func TestAMachineWithoutItsIDWritesNoMark(t *testing.T) {
+	t.Parallel()
+	h := halfWalked(walkRenew)
+	m := newMachine(t, h)
+	var log bytes.Buffer
+	m.walks.log = slog.New(slog.NewTextHandler(&log, nil))
+	if err := m.walks.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	was := h.walkOf()
+	m.walks.Renew(context.Background(), []string{h.vault})
+	if h.walkOf() != was || !strings.Contains(log.String(), "read the id of this machine") {
+		t.Fatalf("the mark of the walk is %q, was %q; the log:\n%s", h.walkOf(), was, log.String())
+	}
 }

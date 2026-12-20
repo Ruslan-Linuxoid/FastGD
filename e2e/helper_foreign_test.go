@@ -32,17 +32,18 @@ func newForeignStand(t *testing.T) foreignStand {
 	d.start()
 	mountIn, source := filepath.Dir(d.mnt), filepath.Join(d.mnt, "My Drive")
 	dir := t.TempDir()
+
+	t.Cleanup(func() { rooted(t, func() { _ = os.RemoveAll(dir) }) })
 	place := filepath.Join(dir, "place")
 	if err := os.Mkdir(place, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chown(place, testUID, testGID); err != nil {
-		t.Fatal(err)
-	}
 	places := filepath.Join(dir, "root", "places.json")
-	if _, err := rootfiles.ApprovePlace(places, rootfiles.Place{Target: place, Mode: folderlist.Backup}); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root approves the place, as mount add run as root does", func() {
+		if _, err := rootfiles.ApprovePlace(places, rootfiles.Place{Target: place, Mode: folderlist.Backup}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	log := filepath.Join(dir, "helper.log")
 
 	h, err := roothelper.StartHelperTo(slog.New(slog.NewTextHandler(os.Stderr, nil)), os.Stderr,
@@ -67,7 +68,7 @@ func (s foreignStand) next(t *testing.T, what string) roothelper.WatchEvent {
 	select {
 	case ev := <-s.watches.Events():
 		return ev
-	case <-time.After(helperWithin):
+	case <-fast.After(onFast(helperWithin)):
 		t.Fatalf("no event of %s within %v", what, helperWithin)
 	}
 	return roothelper.WatchEvent{}
@@ -75,7 +76,8 @@ func (s foreignStand) next(t *testing.T, what string) roothelper.WatchEvent {
 
 func (s foreignStand) told() []roothelper.WatchEvent {
 	var got []roothelper.WatchEvent
-	quiet := time.After(3 * watch.TellEvery)
+
+	quiet := fast.After(onFast(3 * watch.TellEvery))
 	for {
 		select {
 		case ev := <-s.watches.Events():
@@ -88,23 +90,30 @@ func (s foreignStand) told() []roothelper.WatchEvent {
 
 func TestAFolderOfAnotherUserAtAPlaceIsNotWatched(t *testing.T) {
 	s := newForeignStand(t)
-	if err := os.Mkdir(filepath.Join(s.place, "of-root"), 0o755); err != nil {
-		t.Fatal(err)
+	asRoot(t, "root makes a folder at the place", func() {
+		if err := os.Mkdir(filepath.Join(s.place, "of-root"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	made := s.next(t, "the folder of root made at the place")
+	if made.Error != "" {
+		t.Fatalf("the watch refused the place for the folder of root: %+v", made)
 	}
-	after := s.told()
 	logged := false
-	for end := time.Now().Add(helperWithin); !logged && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := fast.Now().Add(onFast(helperWithin)); !logged && fast.Now().Before(end); fast.Sleep(onFast(pollStep)) {
 		got, _ := os.ReadFile(s.log)
 		logged = strings.Contains(string(got), "the folder of-root is not watched")
 	}
 	if !logged {
 		got, _ := os.ReadFile(s.log)
-		t.Fatalf("the log of the helper tells nothing of the folder of root within %v, the watch told %+v:\n%s",
-			helperWithin, after, got)
+		t.Fatalf("the log of the helper tells nothing of the folder of root within %v:\n%s", helperWithin, got)
 	}
-	if err := os.WriteFile(filepath.Join(s.place, "of-root", "r.txt"), []byte("r"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root writes into its folder at the place", func() {
+		if err := os.WriteFile(filepath.Join(s.place, "of-root", "r.txt"), []byte("r"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if got := s.told(); len(got) != 0 {
 		t.Fatalf("a write in the folder of root is told of: %+v", got)
 	}

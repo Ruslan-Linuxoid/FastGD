@@ -3,11 +3,9 @@ package testenv
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -24,7 +22,7 @@ func TestTheEndOfTheConnectionsWaitsForACloseNetHTTPHoldsBack(t *testing.T) {
 		_ = resp.Body.Close()
 		done := make(chan struct{})
 		go func() {
-			d.end(t)
+			d.end()
 			close(done)
 		}()
 		<-p.failed
@@ -36,20 +34,6 @@ func TestTheEndOfTheConnectionsWaitsForACloseNetHTTPHoldsBack(t *testing.T) {
 		}
 		close(p.release)
 		<-done
-	})
-}
-
-func TestTheEndOfTheConnectionsFailsForAResponseLeftUnread(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		d := &dialed{dialer: pipeDialer{}}
-		resp := pipeGet(t, d)
-		rec := &recorded{TB: t}
-		d.end(rec)
-		_ = resp.Body.Close()
-		if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "a response left unread") {
-			t.Errorf("the end failed the test with %q, want the response left unread", rec.errs)
-		}
 	})
 }
 
@@ -105,16 +89,4 @@ func answer(c net.Conn) {
 			return
 		}
 	}
-}
-
-type recorded struct {
-	testing.TB
-
-	errs []string
-}
-
-func (r *recorded) Helper() {}
-
-func (r *recorded) Errorf(format string, args ...any) {
-	r.errs = append(r.errs, fmt.Sprintf(format, args...))
 }

@@ -106,3 +106,5 @@ func newFS(opt Options, db *database.Store, shared *sharedwithme.List) (*FS, *lo
 	}, opt.Fault)
 	return f, local, nil
 }
+
+func (f *FS) TakeKey(text string) (taken bool, err error) { return encryption.Take(f.seals, text) }

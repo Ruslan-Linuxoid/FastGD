@@ -6,6 +6,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/mountcheck"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/watch"
 )
@@ -50,6 +51,13 @@ func (w watchHost) Open(wr WatchRoot) (watch.Place, int, error) {
 }
 
 func (w watchHost) Limit() int { return w.h.watchLimit }
+
+func (w watchHost) Clock() clock.Clock {
+	if w.h.watchClock != nil {
+		return w.h.watchClock
+	}
+	return clock.Real{}
+}
 
 func (w watchHost) BeforeWatch() { _ = w.h.at(stepBeforeWatch) }
 

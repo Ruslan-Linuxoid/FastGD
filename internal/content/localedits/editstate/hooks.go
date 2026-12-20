@@ -9,3 +9,5 @@ func (m *Keeper) Unlist(ino stored.Ino) {
 	defer m.smu.Unlock()
 	delete(m.states, ino)
 }
+
+func (m *Keeper) OnFound(found func(*State)) { m.found.Store(&found) }

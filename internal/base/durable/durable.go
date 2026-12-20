@@ -3,6 +3,7 @@ package durable
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -16,6 +17,13 @@ func WriteFile(path string, data []byte) error {
 	})
 }
 
+func WriteOwned(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+	return write(osFiles{}, path, true, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, func(f file) error { return errors.Join(f.Chmod(mode), f.Chown(uid, gid)) })
+}
+
 func CreateFile(path string, data []byte) error {
 	return Write(path, false, func(w io.Writer) error {
 		_, err := w.Write(data)
@@ -24,7 +32,7 @@ func CreateFile(path string, data []byte) error {
 }
 
 func Write(path string, replace bool, fill func(io.Writer) error) error {
-	return write(osFiles{}, path, replace, fill)
+	return write(osFiles{}, path, replace, fill, nil)
 }
 
 type files interface {
@@ -40,9 +48,11 @@ type file interface {
 	Name() string
 	Sync() error
 	Close() error
+	Chmod(mode fs.FileMode) error
+	Chown(uid, gid int) error
 }
 
-func write(fsys files, path string, replace bool, fill func(io.Writer) error) (err error) {
+func write(fsys files, path string, replace bool, fill func(io.Writer) error, set func(file) error) (err error) {
 	dir := filepath.Dir(path)
 
 	tmp, err := fsys.CreateTemp(dir, filepath.Base(path)+".new*")
@@ -56,6 +66,9 @@ func write(fsys files, path string, replace bool, fill func(io.Writer) error) (e
 		}
 	}()
 	err = fill(tmp)
+	if err == nil && set != nil {
+		err = set(tmp)
+	}
 	if err == nil {
 		err = tmp.Sync()
 	}

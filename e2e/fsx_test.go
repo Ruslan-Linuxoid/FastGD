@@ -5,7 +5,6 @@ package e2e
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"strconv"
 	"testing"
 )
@@ -27,7 +26,7 @@ func TestFsxOnAFileOfTheMountReadsWhatItWrote(t *testing.T) {
 	d := newDaemon(t, e)
 	d.start()
 	name := d.path("fsx.bin")
-	cmd := exec.CommandContext(t.Context(), "fsx", "-q", "-N", strconv.Itoa(ops), "-S", "579", "-P", t.TempDir(), name)
+	cmd := ownerCmd(t, "fsx", "-q", "-N", strconv.Itoa(ops), "-S", "579", "-P", t.TempDir(), name)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fsx: %v\n%s", err, out)

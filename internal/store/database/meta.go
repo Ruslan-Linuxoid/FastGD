@@ -6,6 +6,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/Ruslan-Linuxoid/FastGD/internal/store/readcache"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
 )
 
@@ -18,6 +19,8 @@ type Store struct {
 	r conn
 
 	path string
+
+	Listed readcache.Listing
 
 	fault atomic.Pointer[func(step string, it stored.Item) error] `testhook:"FailItemReads betweenReads"`
 }

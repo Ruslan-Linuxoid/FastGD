@@ -29,14 +29,14 @@ func TestCallGivenBackAfterItLeftTheWindowCountsOnce(t *testing.T) {
 
 func TestLimitsNotSetTakeTheDefaults(t *testing.T) {
 	t.Parallel()
-	p := newPacer(Limits{Units: 77}, clock.Real{})
+	p := newPacer(Limits{Units: 77}, clock.NewFake(time.Unix(0, 0)))
 	if p.lim.Units != 77 || p.lim.UnitsWindow != DefaultLimits().UnitsWindow ||
 		p.lim.RetryFor != DefaultLimits().RetryFor ||
 		p.lim.IdleRead != DefaultLimits().IdleRead {
 		t.Fatalf("limits with the units alone set are %+v", p.lim)
 	}
-	if p := newPacer(Limits{UnitsWindow: time.Minute}, clock.Real{}); p.lim.Units != DefaultLimits().Units ||
-		p.lim.UnitsWindow != time.Minute {
+	p = newPacer(Limits{UnitsWindow: time.Minute}, clock.NewFake(time.Unix(0, 0)))
+	if p.lim.Units != DefaultLimits().Units || p.lim.UnitsWindow != time.Minute {
 		t.Fatalf("limits with the window alone set are %+v", p.lim)
 	}
 }

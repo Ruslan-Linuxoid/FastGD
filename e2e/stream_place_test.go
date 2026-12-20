@@ -16,6 +16,13 @@ import (
 
 func editRow(t *testing.T, d *daemon, place string, edit func(r *folderlist.Row)) {
 	t.Helper()
+	asService(t, "the list is in the cache of the service, which a user of its own may change", func() {
+		editRowAsService(t, d, place, edit)
+	})
+}
+
+func editRowAsService(t *testing.T, d *daemon, place string, edit func(r *folderlist.Row)) {
+	t.Helper()
 	path := filepath.Join(d.cache, "mounts.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -50,18 +57,14 @@ func plantCopied(t *testing.T, d *daemon, place string, copied map[string]string
 	}
 	sum := sha256.Sum256([]byte(place))
 	dir := filepath.Join(d.cache, "copies")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, hex.EncodeToString(sum[:8])+".json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{dir, path} {
-		if err := os.Chown(p, daemonUID, daemonGID); err != nil {
+	asService(t, "the state of the copy is in the cache of the service, which a user of its own may change", func() {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-	}
+		if err := os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:8])+".json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func waitListed(t *testing.T, d *daemon, place, want string) {
@@ -108,12 +111,14 @@ func TestAStreamTheHelperDidNotBindIsListedSo(t *testing.T) {
 	d.mustMount("add", "My Drive/Work/Docs", place)
 	waitFor(t, "the binding", func() bool { return bound(place) })
 	d.stop()
-	if err := os.WriteFile(place+"/root.txt", []byte("root"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chown(place, 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "the place is a folder of root with a file of root", func() {
+		if err := os.WriteFile(place+"/root.txt", []byte("root"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(place, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	editRow(t, d, place, func(r *folderlist.Row) { r.Over = true })
 	d.start()
 	waitListed(t, d, place, "not bound: ")

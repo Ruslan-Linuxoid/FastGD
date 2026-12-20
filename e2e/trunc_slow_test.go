@@ -10,7 +10,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 )
 
-const truncPause = 3 * time.Second
+const truncPause = 30 * time.Second
 
 func TestACutFileWrittenSlowlyReachesDriveWhole(t *testing.T) {
 	for name, trunc := range map[string]bool{"O_TRUNC": true, "ftruncate": false} {
@@ -22,13 +22,13 @@ func TestACutFileWrittenSlowlyReachesDriveWhole(t *testing.T) {
 			fd := openCut(t, d.path("f.bin"), trunc)
 			content := testenv.RandomBytes(48<<10, 591)
 			for off := 0; off < len(content); off += 16 << 10 {
-				time.Sleep(truncPause)
+				fast.Sleep(truncPause)
 				requireNotEmptyInDrive(t, e)
 				if _, err := fd.WriteAt(content[off:off+16<<10], int64(off)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			time.Sleep(truncPause)
+			fast.Sleep(truncPause)
 			requireNotEmptyInDrive(t, e)
 			if err := fd.Close(); err != nil {
 				t.Fatal(err)

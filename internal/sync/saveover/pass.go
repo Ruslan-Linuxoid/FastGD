@@ -46,7 +46,9 @@ func (w Pass) Finish(ctx context.Context) {
 			failed[src] = err
 		}
 	}
-	w.Tries.Tried(w.Log, w.Store, waits, why, failed)
+	if err := w.Tries.Tried(w.Log, w.Store, waits, why, failed); err != nil {
+		w.Log.Warn("the swaps that wait", "err", err)
+	}
 }
 
 func (w Pass) one(ctx context.Context, srcIno, targetIno stored.Ino) (why string, err error) {

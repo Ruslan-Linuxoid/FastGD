@@ -32,9 +32,9 @@ func mayNotEditBelow(q database.DB, dir string, sealed bool) ([]string, error) {
 	ids, err := idsOf(q, `WITH RECURSIVE down(id, n) AS (
 			SELECT ?, 0
 			UNION ALL SELECT items.id, down.n + 1 FROM items JOIN down ON items.parent = down.id
-				WHERE down.n < ? AND items.shared = 0 AND NOT (items.not_mine = 1 AND items.kind = ?)
+				WHERE down.n < ? AND items.shared = 0 AND NOT (items.not_mine = 1 AND items.kind = CAST(? AS INTEGER))
 		) SELECT items.id FROM items JOIN down ON items.id = down.id
-			WHERE down.n > 0 AND items.kind = ? AND items.r_exists = 1 AND items.trashed = 0
+			WHERE down.n > 0 AND items.kind = CAST(? AS INTEGER) AND items.r_exists = 1 AND items.trashed = 0
 				AND (items.seal_size > 0) = ? AND items.denied & ? != 0`,
 		dir, drivekinds.WalkDepth, drivekinds.KindDir, drivekinds.KindFile, sealed, drivekinds.DenyModify)
 	if err != nil {

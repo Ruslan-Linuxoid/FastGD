@@ -4,15 +4,12 @@ package e2e
 
 import (
 	"bytes"
-	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveupload"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -145,21 +142,19 @@ func TestRealStartWithoutTheNetwork(t *testing.T) {
 	r := testenv.RealDrive(t)
 	p := startProxy(t)
 	d := newRealDaemon(t, r, p)
+	const waits = "the email of the account waits for the network"
 	p.setDown(true)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	first := exec.CommandContext(ctx, daemonBin(t), "run", "--config", filepath.Join(d.dir, "config.toml"), "--write")
-	first.Env = d.command().Env
-	out, err := first.CombinedOutput()
-	t.Logf("a first start without the network ends with %v:\n%s", err, out)
-	if err == nil || ctx.Err() != nil {
-		t.Fatalf("a first start without the network does not fail within two minutes: %v", err)
+	d.starting = func(out *syncBuffer) {
+		for !strings.Contains(out.String(), waits) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		p.setDown(false)
 	}
-	if !strings.Contains(string(out), "the first start needs the network") {
-		t.Fatal("a first start without the network does not log why it fails")
-	}
-	p.setDown(false)
 	d.start()
+	if !strings.Contains(d.out.String(), waits) {
+		t.Fatalf("scenario not built: the first start did not wait for the network:\n%s", d.out)
+	}
+	d.starting = nil
 	content := testenv.RandomBytes(64<<10, 960)
 	writeIn(t, d, r, "before.bin", content)
 	inDrive(t, r, "before.bin", sum(content))

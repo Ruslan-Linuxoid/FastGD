@@ -5,17 +5,15 @@ package e2e
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func startStream(t *testing.T, d *daemon, place string) <-chan string {
 	t.Helper()
 	out := make(chan string, 1)
-	cmd := exec.CommandContext(context.Background(), daemonBin(t), "mount", "mode", "--config",
+	cmd := rootCmd(context.Background(), daemonBin(t), "mount", "mode", "--config",
 		filepath.Join(d.dir, "config.toml"), place, "stream")
 	go func() {
 		got, err := cmd.CombinedOutput()
@@ -75,7 +73,7 @@ func TestTheModeOfABindingChanges(t *testing.T) {
 		if !strings.Contains(out, "bound") {
 			t.Fatalf("mount mode stream answered %q", out)
 		}
-	case <-time.After(2 * backupWithin):
+	case <-fast.After(onFast(2 * backupWithin)):
 		t.Fatal("mount mode stream did not end")
 	}
 	if !holds(e, docs, "a.txt", "edited at the place") {
@@ -164,9 +162,11 @@ func TestAMirrorTurnedStreamTrashesNothing(t *testing.T) {
 	place := copyPlace(t, d, nil)
 	startMirror(t, d, "My Drive/Mirror", place)
 	waitPlace(t, place, "sub/s.txt", "s")
-	if err := os.Chown(filepath.Join(place, "sub", "s.txt"), 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "a file of root lies at the place", func() {
+		if err := os.Chown(filepath.Join(place, "sub", "s.txt"), 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	done := startStream(t, d, place)
 	waitPlace(t, place, "a.txt", "")
 
@@ -175,15 +175,17 @@ func TestAMirrorTurnedStreamTrashesNothing(t *testing.T) {
 	if bound(place) {
 		t.Fatal("the place was bound while a file of another user lay in it")
 	}
-	if err := os.Chown(filepath.Join(place, "sub", "s.txt"), testUID, testGID); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root gives its file at the place to the owner", func() {
+		if err := os.Chown(filepath.Join(place, "sub", "s.txt"), testUID, testGID); err != nil {
+			t.Fatal(err)
+		}
+	})
 	select {
 	case out := <-done:
 		if !strings.Contains(out, "bound") {
 			t.Fatalf("mount mode stream answered %q", out)
 		}
-	case <-time.After(2 * backupWithin):
+	case <-fast.After(onFast(2 * backupWithin)):
 		t.Fatal("mount mode stream did not end")
 	}
 	requireContentAt(t, place+"/a.txt", "a")

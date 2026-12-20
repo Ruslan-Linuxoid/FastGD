@@ -1,3 +1,5 @@
+//go:build testhooks
+
 package workcopy
 
 import (
@@ -62,7 +64,7 @@ func newCopyOverAStore(t *testing.T) (*database.Store, *Copies) {
 	clean, err := contentcache.New(contentcache.Options{Queue: actionqueue.New(), Dir: t.TempDir(),
 		Records: store.Content(),
 		Size:    1 << 30,
-		Log:     slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+		Log:     slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +81,14 @@ func truncateWithDropBaseOnItsSync(t *testing.T, c *Copies, ino stored.Ino, id s
 		<-goOn
 		return fd.Sync()
 	})
+	dropping := make(chan struct{})
+	c.onDropping(func() { close(dropping) })
 	done := make(chan error, 2)
 	go func() { done <- c.TruncateLocal(t.Context(), Local{Ino: ino, ID: id}, 1000) }()
 	<-atSync
 	go func() { done <- c.DropBase(ino) }()
 
-	time.Sleep(100 * time.Millisecond)
+	<-dropping
 	close(goOn)
 	for range 2 {
 		if err := <-done; err != nil {

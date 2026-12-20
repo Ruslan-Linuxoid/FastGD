@@ -8,6 +8,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/foldercopy"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/modeswitch"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/actionqueue"
 )
 
@@ -22,7 +23,7 @@ type Options struct {
 	Steps   foldercopy.StepTaker
 	Watcher foldercopy.Watcher
 
-	Mounts modeswitch.Mounts
+	Mounts Mounts
 
 	Journal modeswitch.Journal
 
@@ -34,6 +35,11 @@ type Options struct {
 	Queue *actionqueue.Queue
 
 	CopyEvery time.Duration
+}
+
+type Mounts interface {
+	modeswitch.Mounts
+	Top(dir string) (mounttable.Mount, error)
 }
 
 func (o Options) copyEvery() time.Duration { return cmp.Or(o.CopyEvery, defaultCopyEvery) }

@@ -24,7 +24,7 @@ func TestTheEndOfTheConnectionsOfAClientWaitsForNetHTTPToCloseThem(t *testing.T)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
-	d.end(t)
+	d.end()
 	if len(d.conns) != 1 {
 		t.Fatalf("the client dialed %d connections, want 1", len(d.conns))
 	}

@@ -14,13 +14,13 @@ type Snapshot interface {
 
 	Item(id string) (stored.Item, error)
 
+	Path(id string) (string, error)
+
 	Visible(id string) error
 
 	ShownItems(items []stored.Item) ([]stored.Item, error)
 
 	Entries(items []stored.Item) ([]stored.Entry, error)
-
-	ShownAs(it stored.Item) string
 
 	Named(it stored.Item, name string) stored.Item
 
@@ -53,6 +53,8 @@ func (r snapshot) Item(id string) (stored.Item, error) {
 	return *it, nil
 }
 
+func (r snapshot) Path(id string) (string, error) { return r.p.of(id) }
+
 func (r snapshot) Visible(id string) error { return r.p.visible(id) }
 
 func (r snapshot) ShownItems(items []stored.Item) ([]stored.Item, error) {
@@ -60,8 +62,6 @@ func (r snapshot) ShownItems(items []stored.Item) ([]stored.Item, error) {
 }
 
 func (r snapshot) Entries(items []stored.Item) ([]stored.Entry, error) { return r.p.entries(items) }
-
-func (snapshot) ShownAs(it stored.Item) string { return it.ShownAs }
 
 func (snapshot) Named(it stored.Item, name string) stored.Item {
 	it.ShownAs = name

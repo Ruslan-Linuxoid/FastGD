@@ -5,7 +5,7 @@ package e2e
 import (
 	"errors"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -69,7 +69,7 @@ func TestMetadataWithDriveDown(t *testing.T) {
 	if err != nil || fi.Size() != 5 {
 		t.Fatalf("stat: %v, %v", fi, err)
 	}
-	out, err := exec.CommandContext(t.Context(), "find", d.myDrive(), "-mindepth", "1").Output()
+	out, err := ownerCmd(t, "find", d.myDrive(), "-mindepth", "1").Output()
 	if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); err != nil || len(lines) < 2 ||
 		lines[1] != d.path("dir/f.txt") {
 		t.Fatalf("find: %v\n%s", err, out)
@@ -158,8 +158,12 @@ func TestSecondDaemonOnLiveMountRefuses(t *testing.T) {
 	d.start()
 
 	d2 := newDaemon(t, e)
-	d2.setConfig(d2.dir, d.dir)
-	out, err := d2.command().CombinedOutput()
+	d2.setConfig(filepath.Dir(d2.mnt), filepath.Dir(d.mnt))
+
+	cmd := d2.command()
+	timer := fast.AfterFunc(onFast(30*time.Second), func() { _ = cmd.Process.Kill() })
+	out, err := cmd.CombinedOutput()
+	timer.Stop()
 	if err == nil || !strings.Contains(string(out), "already mounted") {
 		t.Fatalf("second daemon: %v\n%s", err, out)
 	}

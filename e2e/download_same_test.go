@@ -64,7 +64,9 @@ func TestADownloadOfAnOlderBuildLeavesAFileOfAnotherContent(t *testing.T) {
 	waitPlace(t, place, "oldest.txt", "drive")
 	waitRecorded(t, d, place, "a.txt", "edited.txt", "oldest.txt")
 	d.stop()
-	stripSeen(t, strings.TrimSuffix(folderlist.StateFile(d.cache, place), ".state.json"), "oldest.txt")
+	asService(t, "an older build of the service left the state of the copy in its cache so", func() {
+		stripSeen(t, strings.TrimSuffix(folderlist.StateFile(d.cache, place), ".state.json"), "oldest.txt")
+	})
 	rewriteKeepingTime(t, place, "edited.txt", "MINE!")
 	rewriteKeepingTime(t, place, "oldest.txt", "MINE!")
 	d.start()
@@ -97,8 +99,7 @@ func stripSeen(t *testing.T, base, oldest string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = errors.Join(os.WriteFile(base+".json", data, 0o600), os.Chown(base+".json", daemonUID, daemonGID),
-		os.Remove(base+".state.json"))
+	err = errors.Join(os.WriteFile(base+".json", data, 0o600), os.Remove(base+".state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,20 +107,25 @@ func stripSeen(t *testing.T, base, oldest string) {
 
 func waitRecorded(t *testing.T, d *daemon, place string, names ...string) {
 	t.Helper()
-	path := folderlist.StateFile(d.cache, place)
 	waitFor(t, "the pass of the copy recording "+strings.Join(names, ", "), func() bool {
-		data, err := os.ReadFile(path)
-		var state map[string]json.RawMessage
-		if err != nil || json.Unmarshal(data, &state) != nil {
-			return false
-		}
+		state, ok := stateOf(t, d, place)
 		for _, name := range names {
-			if _, ok := state[name]; !ok {
-				return false
-			}
+			_, there := state[name]
+			ok = ok && there
 		}
-		return true
+		return ok
 	})
+}
+
+func stateOf(t *testing.T, d *daemon, place string) (map[string]json.RawMessage, bool) {
+	t.Helper()
+	var data []byte
+	var err error
+	asService(t, "the state of the copy is in the cache of the service", func() {
+		data, err = os.ReadFile(folderlist.StateFile(d.cache, place))
+	})
+	var state map[string]json.RawMessage
+	return state, err == nil && json.Unmarshal(data, &state) == nil
 }
 
 func readState(t *testing.T, path string) map[string]map[string]any {

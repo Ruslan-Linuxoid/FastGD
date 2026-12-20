@@ -28,33 +28,6 @@ type FS struct {
 
 const fsName = "fastgd"
 
-func Mount(dir string, c *filesystem.FS) (*fuse.Server, error) {
-	fsys := &FS{RawFileSystem: fuse.NewDefaultRawFileSystem(), core: c, dirs: map[uint64][]filesystem.DirEntry{}}
-	opts := []string{"default_permissions"}
-	if c.ReadOnly() {
-
-		opts = append(opts, "ro")
-	}
-	srv, err := fuse.NewServer(fsys, dir, &fuse.MountOptions{
-		FsName: fsName,
-		Name:   fsName,
-
-		AllowOther: true,
-		Options:    opts,
-
-		MaxReadAhead: 4096,
-	})
-	if err != nil {
-		return nil, err
-	}
-	go srv.Serve()
-	if err := srv.WaitMount(); err != nil {
-		_ = Unmount(dir, false)
-		return nil, err
-	}
-	return srv, nil
-}
-
 func (fs *FS) String() string { return fsName }
 
 func status(err error) fuse.Status {

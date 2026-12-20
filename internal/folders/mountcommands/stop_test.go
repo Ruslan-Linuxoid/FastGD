@@ -3,9 +3,11 @@ package mountcommands
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -25,14 +27,27 @@ func writeNew(t *testing.T, env *testenv.Env, name, content string) {
 	env.FS.Files.Release(fh)
 }
 
-func waitFourUploads(t *testing.T, env *testenv.Env) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); env.Emu.UploadsWaiting() != 4; {
-		if time.Now().After(deadline) {
-			t.Fatal("scenario not built: the four uploads do not take their places")
+func uploadsComing(env *testenv.Env) <-chan struct{} {
+	four := make(chan struct{})
+	var came atomic.Int64
+	env.Front(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/upload/") && came.Add(1) == 4 {
+			close(four)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		env.Emu.ServeHTTP(w, r)
+	}))
+	return four
+}
+
+type enteredSync struct {
+	Syncer
+
+	entered chan struct{}
+}
+
+func (s enteredSync) SyncNow(ctx context.Context) (int, error) {
+	close(s.entered)
+	return s.Syncer.SyncNow(ctx)
 }
 
 func TestStopWithTheUploadsTakenReachesTheDrain(t *testing.T) {
@@ -46,16 +61,18 @@ func TestStopWithTheUploadsTakenReachesTheDrain(t *testing.T) {
 
 	release := sync.OnceFunc(env.Emu.HoldUploads())
 	defer release()
+	four := uploadsComing(env)
 	held := make(chan struct{})
 	go func() {
 		_, _ = env.FS.SyncNow(context.Background())
 		close(held)
 	}()
-	waitFourUploads(t, env)
+	<-four
 	writeNew(t, env, "late.txt", "late")
 	env.Clock.Advance(time.Minute)
 	path := filepath.Join(t.TempDir(), "control.sock")
-	stop, err := Serve(path, env.FS, nil, slog.New(slog.DiscardHandler))
+	entered := make(chan struct{})
+	stop, err := Serve(path, enteredSync{env.FS, entered}, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +82,7 @@ func TestStopWithTheUploadsTakenReachesTheDrain(t *testing.T) {
 		got <- line
 	}()
 
-	time.Sleep(100 * time.Millisecond)
+	<-entered
 
 	stopped, drained := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -74,16 +91,8 @@ func TestStopWithTheUploadsTakenReachesTheDrain(t *testing.T) {
 		env.FS.Drain(time.Second)
 		close(drained)
 	}()
-	for _, step := range []struct {
-		what string
-		done chan struct{}
-	}{{"the stop of the socket", stopped}, {"the drain", drained}} {
-		select {
-		case <-step.done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("with the uploads taken, %s does not return", step.what)
-		}
-	}
+	<-stopped
+	<-drained
 	if line := <-got; !strings.HasPrefix(line, "error ") {
 		t.Fatalf("a sync that the stop called off answered %q, want an error", line)
 	}

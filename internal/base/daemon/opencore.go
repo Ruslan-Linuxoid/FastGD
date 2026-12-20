@@ -30,7 +30,7 @@ func openCore(ctx context.Context, opt filesystem.Options, signedIn func(context
 		if err == nil || ctx.Err() != nil || !driveerrors.IsLoginExpired(err) {
 			return fsys, opt.Queue, err
 		}
-		notifySystemd(log, "STATUS=Google refuses the sign-in: run fastgd auth")
+		notifySystemd(log, "STATUS=Google refuses the sign-in: run fastgd")
 		if err := waitSignIn(ctx, opt.Clock, cmp.Or(opt.Tune.PollEvery, signInRetry), signedIn); err != nil {
 			return nil, nil, err
 		}

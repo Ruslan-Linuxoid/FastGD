@@ -23,14 +23,17 @@ const (
 type Config struct {
 	File string
 
-	MountIn      string
-	MountPoint   string
-	CacheDir     string
+	MountIn    string
+	MountPoint string
+	CacheDir   string
+
 	CacheSize    int64
 	ClientIDFile string
 	TokenFile    string
-	UID          uint32
-	GID          uint32
+
+	UID      uint32
+	GID      uint32
+	HasOwner bool
 
 	TransferTime time.Duration
 
@@ -83,6 +86,12 @@ const (
 	DefaultDirMode  = 0o700
 )
 
+const (
+	DefaultMountIn   = "/mnt/fastgd"
+	DefaultCacheDir  = "/var/cache/fastgd"
+	DefaultTokenFile = "/var/lib/fastgd/token.json"
+)
+
 func Load(path string) (*Config, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -123,15 +132,11 @@ func Parse(data string) (*Config, error) {
 	}
 	if md.IsDefined("mount_point") {
 		return nil, &Error{Key: "mount_point", Reason: "is replaced by mount_in, the folder the daemon keeps its " +
-			"mount folder in, " + MountPrefix + "<the email of the account>"}
+			"mount folder in, named by the part of the email of the account before the @"}
 	}
 	if keys := md.Undecoded(); len(keys) > 0 {
 		return nil, &Error{Key: keys[0].String(), Reason: "unknown key"}
 	}
-	if err := checkRequired(&md); err != nil {
-		return nil, err
-	}
-
 	c := &Config{
 		TransferTime: DefaultTransferTime, PrefetchShare: DefaultPrefetchShare,
 		FileMode: DefaultFileMode, DirMode: DefaultDirMode,
@@ -163,20 +168,13 @@ func readFiles(_ *toml.MetaData, f *file, c *Config) error {
 	return nil
 }
 
-const MountPrefix = "FastGD - "
-
 func MountName(email string) string {
-
-	for _, d := range []string{"@gmail.com", "@googlemail.com"} {
-		if n := len(email) - len(d); n >= 0 && strings.EqualFold(email[n:], d) {
-			return email[:n]
-		}
-	}
-	return email
+	name, _, _ := strings.Cut(email, "@")
+	return name
 }
 
 func MountFolder(mountIn, email string) string {
-	return filepath.Join(mountIn, MountPrefix+MountName(email))
+	return filepath.Join(mountIn, MountName(email))
 }
 
 func Inside(path, dir string) bool {

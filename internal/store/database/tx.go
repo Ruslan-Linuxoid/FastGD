@@ -55,7 +55,8 @@ func queueOp(tx txn, ino stored.Ino) (int64, error) {
 	default:
 
 		if _, err := tx.Exec(`DELETE FROM op_deps WHERE op = ?1 AND needs IN (
-				SELECT o.id FROM ops o JOIN items f ON f.ino = o.ino WHERE f.r_exists = 0 AND f.kind = ?2 AND o.ino != ?3)`,
+				SELECT o.id FROM ops o JOIN items f ON f.ino = o.ino
+				WHERE f.r_exists = 0 AND f.kind = CAST(?2 AS INTEGER) AND o.ino != ?3)`,
 			id, drivekinds.KindDir, ino); err != nil {
 			return 0, err
 		}
@@ -144,7 +145,7 @@ func syncTouched(tx txn) error {
 	const passes = 4
 	for pass := 0; ; pass++ {
 		inos, err := inosOf(tx.Query(`SELECT t.ino FROM touched t LEFT JOIN items i ON i.ino = t.ino
-			ORDER BY coalesce(i.kind != ?, 1), t.ino`, drivekinds.KindDir))
+			ORDER BY coalesce(i.kind != CAST(? AS INTEGER), 1), t.ino`, drivekinds.KindDir))
 		if err != nil {
 			return err
 		}

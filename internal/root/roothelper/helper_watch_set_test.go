@@ -11,7 +11,7 @@ func TestAChangeBeforeTheWatchIsSetIsToldOf(t *testing.T) {
 		th.fault = on(stepBeforeWatch, func(string) { w.put(t, map[string]string{"a.txt": "changed"}) })
 	})
 	w.watch(t, w.place)
-	if ev := w.next(t, "a write before the watch was set"); ev.Root != w.place || ev.Error != "" {
+	if ev := w.next(t); ev.Root != w.place || ev.Error != "" {
 		t.Fatalf("the watch told %+v", ev)
 	}
 }

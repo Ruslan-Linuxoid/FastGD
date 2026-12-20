@@ -32,12 +32,15 @@ type DirEntry struct {
 	Attr Attr
 }
 
-func (f *lookup) attr(it stored.Item) Attr {
+func (f *lookup) attr(it stored.Item) (Attr, error) {
 	link := ""
 	if it.Kind == drivekinds.KindShortcut {
-		link, _ = f.store.db.Link(it)
+		var err error
+		if link, err = f.store.db.Link(it); err != nil && !errors.Is(errno(err), syscall.ENOENT) {
+			return Attr{}, f.eio("read the target of a shortcut", err, "id", it.ID)
+		}
 	}
-	return f.attrOf(it, link)
+	return f.attrOf(it, link), nil
 }
 
 const writeBits = 0o222
@@ -99,7 +102,7 @@ func (f *nodes) GetAttr(ino uint64) (Attr, error) {
 	if err != nil {
 		return Attr{}, err
 	}
-	return f.look.attr(it), nil
+	return f.look.attr(it)
 }
 
 func (f *nodes) Lookup(parent uint64, name string) (Attr, error) {
@@ -107,7 +110,10 @@ func (f *nodes) Lookup(parent uint64, name string) (Attr, error) {
 	if err != nil {
 		return Attr{}, err
 	}
-	a := f.look.attr(it)
+	a, err := f.look.attr(it)
+	if err != nil {
+		return Attr{}, err
+	}
 	a.NameUncached = kernelview.SecondName(dir, it)
 	return a, nil
 }

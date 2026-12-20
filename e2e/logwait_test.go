@@ -18,11 +18,17 @@ const logHold = 3 * max(pollEvery, copyEvery)
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
+
+	more chan struct{}
 }
 
 func (s *syncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.more != nil {
+		close(s.more)
+		s.more = nil
+	}
 	return s.b.Write(p)
 }
 
@@ -30,6 +36,22 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+func (s *syncBuffer) waitFor(what string) {
+	for {
+		s.mu.Lock()
+		if strings.Contains(s.b.String(), what) {
+			s.mu.Unlock()
+			return
+		}
+		if s.more == nil {
+			s.more = make(chan struct{})
+		}
+		more := s.more
+		s.mu.Unlock()
+		<-more
+	}
 }
 
 func lagged(out io.Writer, lag time.Duration) io.Writer {
@@ -46,7 +68,7 @@ type lagWriter struct {
 
 func (l lagWriter) Write(p []byte) (int, error) {
 	b := bytes.Clone(p)
-	time.AfterFunc(l.lag, func() { _, _ = l.out.Write(b) })
+	fast.AfterFunc(onFast(l.lag), func() { _, _ = l.out.Write(b) })
 	return len(p), nil
 }
 

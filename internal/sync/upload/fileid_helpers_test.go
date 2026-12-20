@@ -7,13 +7,12 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem/fstest"
 )
 
-func busyWriter(env *testenv.Env, wh, rh uint64, written *atomic.Int64, stop <-chan struct{}, failed chan<- error) {
+func busyWriter(env *testenv.Env, wh, rh uint64, w writes, stop <-chan struct{}, failed chan<- error) {
 	buf := make([]byte, 1)
 	for i := int64(0); ; i++ {
 		select {
@@ -30,23 +29,27 @@ func busyWriter(env *testenv.Env, wh, rh uint64, written *atomic.Int64, stop <-c
 			failed <- fmt.Errorf("read at %d: %d bytes, %v, %w", i, n, buf, err)
 			return
 		}
-		written.Store(i + 1)
+		w.n.Store(i + 1)
+		select {
+		case w.more <- struct{}{}:
+		default:
+		}
 	}
 }
 
-func waitWrites(t *testing.T, written *atomic.Int64, failed <-chan error, n int64) {
+type writes struct {
+	n    *atomic.Int64
+	more chan struct{}
+}
+
+func waitWrites(t *testing.T, w writes, failed <-chan error, n int64) {
 	t.Helper()
-	deadline := testenv.WallNow().Add(30 * time.Second)
-	for written.Load() <= n {
+	for w.n.Load() <= n {
 		select {
 		case err := <-failed:
-			t.Fatalf("the writer failed after %d writes: %v", written.Load(), err)
-		default:
+			t.Fatalf("the writer failed after %d writes: %v", w.n.Load(), err)
+		case <-w.more:
 		}
-		if testenv.WallNow().After(deadline) {
-			t.Fatalf("the writer made %d writes in 30s, want more than %d", written.Load(), n)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 

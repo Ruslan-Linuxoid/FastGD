@@ -20,7 +20,7 @@ func TestASilentDaemonFailsASealAndASync(t *testing.T) {
 
 func TestALongChangeAtALiveDaemonEnds(t *testing.T) {
 	t.Parallel()
-	b := &fakeBinder{takes: 3 * modeWait / 2}
+	b := &fakeBinder{heard: make(chan struct{}, 1)}
 	c, place := served(t, b)
 	c.Wait = 100 * time.Millisecond
 	for _, req := range []Ask{{Op: OpAdd, Path: "Docs", Target: place, Mode: "backup"},

@@ -16,15 +16,17 @@ func olderState(t *testing.T, d *daemon, place string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(place))
 	path := filepath.Join(d.cache, "copies", hex.EncodeToString(sum[:8])+".state.json")
-	state := readState(t, path)
-	for _, rec := range state {
-		delete(rec, "ctime")
-		delete(rec, "ino")
-	}
-	data, err := json.Marshal(state)
-	if err = errors.Join(err, os.WriteFile(path, data, 0o600), os.Chown(path, daemonUID, daemonGID)); err != nil {
-		t.Fatal(err)
-	}
+	asService(t, "an older build of the service left the state of the copy in its cache so", func() {
+		state := readState(t, path)
+		for _, rec := range state {
+			delete(rec, "ctime")
+			delete(rec, "ino")
+		}
+		data, err := json.Marshal(state)
+		if err = errors.Join(err, os.WriteFile(path, data, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestAMirrorOfAnOlderBuildSendsBackAFileOfAnotherContent(t *testing.T) {

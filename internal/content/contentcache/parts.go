@@ -21,6 +21,8 @@ type downloads struct {
 	meter  linkspeed.Meter
 
 	fetching map[*gen]struct{}
+
+	hook atomic.Pointer[func(step string, ino stored.Ino)] `testhook:"setHook"`
 }
 
 type evictions struct {
@@ -39,14 +41,23 @@ type checks struct {
 	mixed []File
 
 	heard chan struct{}
-
-	beforeDone atomic.Pointer[func(stored.Ino)] `testhook:"beforeCheckDone"`
 }
 
-func beforeCheckDone(c *Cache, fn func(stored.Ino)) {
+const (
+	stepRoomTaken = "room taken"
+	stepCheckDone = "check done"
+)
+
+func setHook(c *Cache, fn func(step string, ino stored.Ino)) {
 	if fn == nil {
-		c.ck.beforeDone.Store(nil)
+		c.dl.hook.Store(nil)
 		return
 	}
-	c.ck.beforeDone.Store(&fn)
+	c.dl.hook.Store(&fn)
+}
+
+func atStep(d *downloads, step string, ino stored.Ino) {
+	if fn := d.hook.Load(); fn != nil {
+		(*fn)(step, ino)
+	}
 }

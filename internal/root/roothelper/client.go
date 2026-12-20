@@ -12,6 +12,7 @@ import (
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/rootfiles"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/volume"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/watch"
 )
 
@@ -34,6 +35,8 @@ type Helper struct {
 	copies *Helper
 
 	watches *Watches
+
+	Volume *volume.Client
 }
 
 func StartHelperTo(log *slog.Logger, out *os.File, prog string, args ...string) (*Helper, error) {
@@ -59,6 +62,13 @@ func StartHelperTo(log *slog.Logger, out *os.File, prog string, args ...string) 
 		ours = append(ours, os.NewFile(uintptr(fds[0]), "helper"))
 		theirs = append(theirs, os.NewFile(uintptr(fds[1]), "daemon"))
 	}
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		closeAll(ours)
+		return nil, err
+	}
+	theirs = append(theirs, os.NewFile(uintptr(fds[1]), "daemon"))
+	ours = append(ours, os.NewFile(uintptr(fds[0]), "volume"))
 
 	cmd := exec.Command(prog, args...)
 	cmd.ExtraFiles = theirs
@@ -76,6 +86,7 @@ func StartHelperTo(log *slog.Logger, out *os.File, prog string, args ...string) 
 	h := connected(ours[0])
 	h.copies = connected(ours[1])
 	h.watches = newWatches(ours[2])
+	h.Volume = volume.NewClient(ours[3])
 	return h, nil
 }
 
@@ -107,6 +118,11 @@ func (c *Copies) List(root, source string) ([]LocalEntry, error) {
 
 func (c *Copies) Sum(root, source, rel string) (string, error) {
 	rep, err := c.ask(copyRequest{Op: backupSum, Root: root, Rel: rel, Source: source})
+	return rep.MD5, err
+}
+
+func (c *Copies) SumOf(source string) (string, error) {
+	rep, err := c.ask(copyRequest{Op: sourceSum, Source: source})
 	return rep.MD5, err
 }
 

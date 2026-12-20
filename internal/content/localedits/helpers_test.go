@@ -117,7 +117,7 @@ func openOver(t *testing.T, dir string, d drive, source contentcache.Source, fau
 	clean, err := contentcache.New(contentcache.Options{Dir: filepath.Join(dir, "content"), Records: store.Content(),
 		Size: 1 << 30,
 		Log:  log, Queue: q,
-		Clock: clock.Real{}, Source: downloadFunc(source)})
+		Clock: clock.NewFake(time.Now()), Source: downloadFunc(source)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func openOver(t *testing.T, dir string, d drive, source contentcache.Source, fau
 	local := localcontent.New(clean.Slots())
 	m := Open(Options{
 		Disk: clean, Local: local, Store: store.Local(), Marks: store.Local(), Drive: d,
-		Source: sources{source, d.StreamRevision}, Clock: clock.Real{}, Log: log, Queue: q,
+		Source: sources{source, d.StreamRevision}, Clock: clock.NewFake(time.Now()), Log: log, Queue: q,
 		RetryAfter: time.Hour,
 	}, fault)
 	return kept{m, store, clean, local, q}

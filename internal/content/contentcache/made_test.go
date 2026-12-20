@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/content/localcontent"
@@ -17,7 +18,7 @@ import (
 func TestANameMadeHereOutlivesReclaimAndEviction(t *testing.T) {
 	c, err := New(Options{Queue: actionqueue.New(), Dir: filepath.Join(t.TempDir(), "content"),
 		Records: newMemRecords(stored.Item{ID: "1abc", Ino: 1, Dirty: true}), Size: 1 << 30,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func sweepOnce(c *Cache) error {
 func TestADownloadKeepsOutOfANameWhoseRemovalFailed(t *testing.T) {
 	c, err := New(Options{Queue: actionqueue.New(), Dir: filepath.Join(t.TempDir(), "content"),
 		Records: newMemRecords(stored.Item{ID: "1abc", Ino: 1, Dirty: true}), Size: 1 << 30,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0))})
 	if err != nil {
 		t.Fatal(err)
 	}

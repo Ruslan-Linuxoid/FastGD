@@ -23,7 +23,7 @@ import (
 func BenchmarkNoteSent(b *testing.B) {
 	for _, n := range []int{1_000, 10_000, 100_000} {
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			e := &edits{opt: Options{Clock: clock.Real{}}, sent: make(map[stored.Ino]sent, n)}
+			e := &edits{opt: Options{Clock: clock.NewFake(time.Unix(0, 0))}, sent: make(map[stored.Ino]sent, n)}
 			now := time.Now()
 			for i := range n {
 				e.sent[stored.Ino(i+1)] = sent{at: now, size: 1, md5: "md5"}
@@ -96,7 +96,7 @@ func benchKeeper(b *testing.B) (*Files, *database.Store) {
 	log := slog.New(slog.DiscardHandler)
 	q := actionqueue.New()
 	clean, err := contentcache.New(contentcache.Options{Dir: filepath.Join(dir, "content"), Records: store.Content(),
-		Size: 1 << 30, Log: log, Queue: q, Clock: clock.Real{}})
+		Size: 1 << 30, Log: log, Queue: q, Clock: clock.NewFake(time.Unix(0, 0))})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -104,6 +104,6 @@ func benchKeeper(b *testing.B) (*Files, *database.Store) {
 	local := localcontent.New(clean.Slots())
 	d := noDrive{}
 	return Open(Options{Disk: clean, Local: local, Store: store.Local(), Marks: store.Local(), Drive: d,
-		Source: sources{nil, d.StreamRevision}, Clock: clock.Real{}, Log: log, Queue: q,
+		Source: sources{nil, d.StreamRevision}, Clock: clock.NewFake(time.Unix(0, 0)), Log: log, Queue: q,
 		RetryAfter: time.Hour}, nil), store
 }

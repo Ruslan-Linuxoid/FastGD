@@ -3,6 +3,7 @@ package cacheroom
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -10,18 +11,15 @@ import (
 
 const availShare = 5
 
-const (
-	driveShare = 10
-	driveFloor = 1 << 30
-)
-
 const limitEvery = time.Second
 
 const minFree = 500 << 20
 
 type room struct {
 	refreshing sync.Mutex
-	mu         sync.Mutex
+
+	waits atomic.Pointer[func()] `testhook:"OnRefreshWaits"`
+	mu    sync.Mutex
 
 	used  int64
 	limit int64
@@ -63,15 +61,8 @@ func (c *Room) spaceLimit(used, dirty int64) (limit int64, by string, err error)
 	if disk := (free + used + dirty) / availShare; disk < limit {
 		limit, by = disk, "disk"
 	}
-	if files := c.driveFiles.Load(); files >= 0 {
-		if drive := max(files/driveShare, driveFloor); drive < limit {
-			limit, by = drive, "drive"
-		}
-	}
 	return limit, by, nil
 }
-
-func (c *Room) SetDriveFiles(n int64) { c.driveFiles.Store(n) }
 
 const statBlock = 512
 
@@ -94,7 +85,12 @@ const limitSaidStep = 100
 
 func (c *Room) Refresh(force bool) bool {
 
-	c.room.refreshing.Lock()
+	if !c.room.refreshing.TryLock() {
+		if waits := c.room.waits.Load(); waits != nil {
+			(*waits)()
+		}
+		c.room.refreshing.Lock()
+	}
 	defer c.room.refreshing.Unlock()
 	used, due := c.limitDue(force)
 	if !due {

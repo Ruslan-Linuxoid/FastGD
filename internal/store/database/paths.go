@@ -77,7 +77,15 @@ var siblingsNamed = `SELECT ` + itemCols + ` FROM items
 	WHERE parent = ? AND dname = ? AND shown_as != '' AND ` + shown
 
 func (s *Store) Children(parent string) ([]stored.Entry, error) {
+	if entries, ok := s.Listed.Entries(parent); ok {
+		return entries, nil
+	}
+	return readChildren(s, parent)
+}
 
+func readChildren(s *Store, parent string) ([]stored.Entry, error) {
+
+	at, keeps := s.Listed.Now()
 	tx, err := s.r.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("children: %w", err)
@@ -105,7 +113,12 @@ func (s *Store) Children(parent string) ([]stored.Entry, error) {
 	if all, err = p.shownItems(all); err != nil {
 		return nil, err
 	}
-	return p.entries(all)
+	entries, err := p.entries(all)
+	if err == nil && keeps {
+		dir, _ := p.item(parent)
+		s.Listed.Keep(at, dir, entries)
+	}
+	return entries, err
 }
 
 func (p *paths) entries(all []stored.Item) ([]stored.Entry, error) {
@@ -125,6 +138,11 @@ func (p *paths) entries(all []stored.Item) ([]stored.Entry, error) {
 }
 
 func (s *Store) Lookup(parent, name string) (stored.Item, error) {
+	if it, ok, known := s.Listed.Child(parent, name); known && !ok {
+		return stored.Item{}, ErrNotFound
+	} else if known {
+		return it, nil
+	}
 	return pathsOf(s).lookup(parent, name)
 }
 
@@ -147,7 +165,9 @@ func (p *paths) lookup(parent, name string) (stored.Item, error) {
 	if name == "" {
 		return stored.Item{}, ErrNotFound
 	}
-	rows, err := p.q.Query(`SELECT `+itemCols+` FROM items WHERE parent = ? AND shown_as = ? AND `+shown, parent, name)
+
+	rows, err := p.q.Query(`SELECT `+itemCols+` FROM items WHERE parent = ? AND shown_as = CAST(? AS TEXT) AND `+shown,
+		parent, name)
 	if err != nil {
 		return stored.Item{}, fmt.Errorf("lookup: %w", err)
 	}

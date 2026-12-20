@@ -19,11 +19,19 @@ const (
 type sumsAt struct {
 	StepTaker
 
-	sum string
-	err error
+	sum     string
+	err     error
+	inMount map[string]string
 }
 
 func (s sumsAt) Sum(string, string, string) (string, error) { return s.sum, s.err }
+
+func (s sumsAt) SumOf(source string) (string, error) {
+	if sum, ok := s.inMount[source]; ok {
+		return sum, nil
+	}
+	return "", os.ErrNotExist
+}
 
 func TestTheFileOfACopyIsToldByOneRule(t *testing.T) {
 	t.Parallel()

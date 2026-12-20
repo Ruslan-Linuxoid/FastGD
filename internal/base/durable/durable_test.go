@@ -69,6 +69,16 @@ func (n noted) Sync() error {
 	return n.file.Sync()
 }
 
+func (n noted) Chmod(mode fs.FileMode) error {
+	n.r.note("chmod " + n.word)
+	return n.file.Chmod(mode)
+}
+
+func (n noted) Chown(uid, gid int) error {
+	n.r.note("chown " + n.word)
+	return n.file.Chown(uid, gid)
+}
+
 func (n noted) Close() error {
 	n.r.note("close " + n.word)
 	return n.file.Close()
@@ -105,7 +115,7 @@ func TestWriteSyncsTheFileBeforeItsNameAndTheFolderAfter(t *testing.T) {
 	} {
 		r := &recorder{}
 		path := filepath.Join(t.TempDir(), "f")
-		if err := write(r, path, c.replace, fillWith("data")); err != nil {
+		if err := write(r, path, c.replace, fillWith("data"), nil); err != nil {
 			t.Fatal(err)
 		}
 		want := slices.Concat([]string{"create new", "write new", "sync new", "close new"}, c.name,
@@ -180,5 +190,34 @@ func TestACreateOverAFileFailsAndLeavesIt(t *testing.T) {
 	}
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("the file has the mode %v, want 0600", fi.Mode().Perm())
+	}
+}
+
+func TestWriteOwnedSetsTheModeBeforeTheName(t *testing.T) {
+	t.Parallel()
+	r := &recorder{}
+	path := filepath.Join(t.TempDir(), "f")
+	err := write(r, path, true, fillWith("data"), func(f file) error {
+		return errors.Join(f.Chmod(0o640), f.Chown(-1, -1))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"create new", "write new", "chmod new", "chown new", "sync new", "close new", "rename new",
+		"open dir", "sync dir", "close dir"}
+	if !slices.Equal(r.calls, want) {
+		t.Errorf("an owned write makes the calls\n%s\nwant\n%s", strings.Join(r.calls, ", "),
+			strings.Join(want, ", "))
+	}
+	dir := filepath.Dir(path)
+	if err := WriteOwned(path, []byte("whole"), 0o640, -1, -1); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if got, rerr := os.ReadFile(path); rerr != nil || string(got) != "whole" || err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("the file is %q, %v, %v; want whole, 0640", got, fi, errors.Join(rerr, err))
+	}
+	if n := names(t, dir); !slices.Equal(n, []string{"f"}) {
+		t.Fatalf("the folder holds %v; want the file alone", n)
 	}
 }

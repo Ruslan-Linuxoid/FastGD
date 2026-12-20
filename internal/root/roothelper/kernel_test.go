@@ -2,6 +2,7 @@ package roothelper
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -12,7 +13,7 @@ import (
 type fakeKernel struct{ th *testHelper }
 
 func (k fakeKernel) typesAt(dir string) ([]string, error) {
-	if k.th.ours[dir] {
+	if k.th.ours[mounttable.Reached(dir)] {
 		return []string{mounttable.MountType}, nil
 	}
 	return nil, nil
@@ -35,7 +36,11 @@ func (k fakeKernel) mount(source, target string) error {
 }
 
 func (k fakeKernel) unmount(target string) error {
-	k.th.unmounted = append(k.th.unmounted, target)
+	above, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	k.th.unmounted = append(k.th.unmounted, filepath.Join(above, filepath.Base(target)))
 	return nil
 }
 

@@ -62,16 +62,21 @@ func (f *FS) Folder(id string) (folderlist.Folder, error) {
 	if id == LostFolder {
 		return f.lostFolder()
 	}
-	it, err := f.store.db.ByID(id)
+	r, err := database.ReadSnapshot(f.store.db, "folder")
+	if err != nil {
+		return folderlist.Folder{}, err
+	}
+	defer r.Rollback()
+	it, err := r.Item(id)
 	if errors.Is(err, database.ErrNotFound) {
 		return folderlist.Folder{Gone: GoneDeleted}, nil
 	}
 	if err != nil {
 		return folderlist.Folder{}, err
 	}
-	path, err := f.store.db.Path(id)
+	path, err := r.Path(id)
 	if errors.Is(err, database.ErrNotShown) {
-		return f.whyNotShown(it)
+		return whyNotShown(r, it)
 	}
 	if err != nil {
 		return folderlist.Folder{}, err
@@ -90,7 +95,7 @@ func (f *FS) lostFolder() (folderlist.Folder, error) {
 	return folderlist.Folder{Path: drivekinds.LostName, Ino: uint64(it.Ino)}, nil
 }
 
-func (f *FS) whyNotShown(it stored.Item) (folderlist.Folder, error) {
+func whyNotShown(r database.Snapshot, it stored.Item) (folderlist.Folder, error) {
 	for range drivekinds.WalkDepth {
 		if it.Trashed {
 			return folderlist.Folder{Gone: GoneTrash}, nil
@@ -98,7 +103,7 @@ func (f *FS) whyNotShown(it stored.Item) (folderlist.Folder, error) {
 		if it.Parent == "" {
 			break
 		}
-		above, err := f.store.db.ByID(it.Parent)
+		above, err := r.Item(it.Parent)
 		if errors.Is(err, database.ErrNotFound) {
 			break
 		}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,7 +25,7 @@ func TestTheQuitOfTheCanaryReachesDaemonsAndTests(t *testing.T) {
 		return
 	}
 	if os.Getenv(sleeperEnv) != "" {
-		time.Sleep(time.Minute)
+		fast.Sleep(onFast(time.Minute))
 		return
 	}
 	dir := copiesOfSelf(t, "x.test", "fastgd", "fastgd-cover", "other", "relay.test", "sub/fastgd")
@@ -39,7 +38,7 @@ func TestTheQuitOfTheCanaryReachesDaemonsAndTests(t *testing.T) {
 		"sleep 1\n" + quitOfRunTests(t) + "\n" +
 		"sleep 1; kill -0 $d && echo other alive; kill -KILL $a $b $c $d $e 2>/dev/null\n" +
 		"wait $a; echo test $?; wait $b; echo fastgd $?; wait $c; echo fastgd-cover $?\n"
-	out, err := exec.CommandContext(t.Context(), "unshare", "--pid", "--fork", "--mount-proc", "sh", "-c", sh).
+	out, err := rootCmd(t.Context(), "unshare", "--pid", "--fork", "--mount-proc", "sh", "-c", sh).
 		CombinedOutput()
 	if err != nil {
 		t.Fatalf("quit in a namespace of its own: %v\n%s", err, out)
@@ -68,7 +67,7 @@ func relay(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), filepath.Join(filepath.Dir(self), "sub", "fastgd"),
+	cmd := rootCmd(t.Context(), filepath.Join(filepath.Dir(self), "sub", "fastgd"),
 		"-test.run", "^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), relayEnv+"=")
 	cmd.Stdout = lateWriter{f}
@@ -76,13 +75,13 @@ func relay(t *testing.T, path string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Minute)
+	fast.Sleep(onFast(time.Minute))
 }
 
 type lateWriter struct{ w io.Writer }
 
 func (l lateWriter) Write(p []byte) (int, error) {
-	time.Sleep(300 * time.Millisecond)
+	fast.Sleep(onFast(300 * time.Millisecond))
 	return l.w.Write(p)
 }
 

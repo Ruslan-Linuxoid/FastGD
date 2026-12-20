@@ -45,6 +45,8 @@ type Options struct {
 
 const FaultPoll = "poll"
 
+const FaultMixed = "mixed"
+
 type Changes struct {
 	store      *database.Store
 	cache      *contentcache.Cache

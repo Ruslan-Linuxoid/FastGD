@@ -68,7 +68,7 @@ func TestASealOfAFolderGoesOnAfterACrash(t *testing.T) {
 
 	e.SetUploadPace(time.Minute, 0)
 	d.mustMount("seal", place)
-	time.Sleep(time.Second)
+	fast.Sleep(onFast(time.Second))
 	d.kill()
 	e.SetUploadPace(0, 0)
 	d.start()
@@ -110,7 +110,7 @@ func TestAFolderOpenedWhileItsSealGoesEndsOpen(t *testing.T) {
 
 	e.SetUploadPace(3*time.Second, 0)
 	d.mustMount("seal", place)
-	time.Sleep(time.Second)
+	fast.Sleep(onFast(time.Second))
 	d.mustMount("unseal", place)
 	e.SetUploadPace(0, 0)
 	waitOpen(t, e, []byte("the content of a"), "Vault", "a.txt")

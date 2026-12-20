@@ -64,7 +64,12 @@ func (f *Changes) reseal(t *actionqueue.Ticket, it stored.Item, fromDrive bool) 
 		case encryption.ResealSend:
 			var due time.Time
 			if fromDrive {
-				due = f.clock.Now().Add(reseal.SendDelay(f.store, it.ID, f.resealSpread))
+				delay, err := reseal.SendDelay(f.store, it.ID, f.resealSpread)
+				if err != nil {
+					f.log.Warn("put off the sealing anew of a version that came from Drive", "id", it.ID, "err", err)
+					return 1
+				}
+				due = f.clock.Now().Add(delay)
 			}
 			f.resend(t, it, due)
 		case encryption.ResealWaits:

@@ -39,7 +39,7 @@ func (p *failingPort) TakeContent(src string, it stored.Item, now time.Time, ove
 
 func restoreOnce(t *testing.T, store *database.Store, p recovery.Restorer) bool {
 	t.Helper()
-	if err := recovery.Restore(store, p, clock.Real{}, slog.New(slog.DiscardHandler)); err != nil {
+	if err := recovery.Restore(store, p, clock.NewFake(time.Unix(0, 0)), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	_, due, err := store.GetState(statekeys.RestoreFrom)

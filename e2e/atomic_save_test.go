@@ -7,7 +7,6 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"testing"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
@@ -38,7 +37,7 @@ func TestTwentySavesThroughGioKeepTheFileAndWholeRevisions(t *testing.T) {
 	var last []byte
 	for i := 1; i <= atomicSaves; i++ {
 		last = save(i)
-		cmd := exec.CommandContext(t.Context(), "gio", "save", d.path("a.txt"))
+		cmd := ownerCmd(t, "gio", "save", d.path("a.txt"))
 		cmd.Stdin = bytes.NewReader(last)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("gio save %d: %v\n%s", i, err, out)

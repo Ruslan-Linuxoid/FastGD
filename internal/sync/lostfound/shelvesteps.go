@@ -55,13 +55,17 @@ func (c *Shelf) unlinkShelved(it stored.Item, id string) error {
 	return nil
 }
 
-func (c *Shelf) tellShelved(sh Shelved, was string, withNote bool) {
+func (c *Shelf) tellShelved(sh Shelved, mv move, withNote bool) {
 	as, err := c.store.Path(sh.Lost.ID)
 	if err != nil {
 		as = drivekinds.LostName
 	}
+	attrs := []any{"path", mv.was, "as", as, "why", mv.why}
+	if mv.hidden != "" {
+		attrs = append(attrs, "hidden", mv.hidden)
+	}
 	c.log.Warn("Drive holds another version of a file changed here, or none: the local version went to Lost and Found",
-		"path", was, "as", as)
+		attrs...)
 	shown := append(sh.Dirs, sh.Lost)
 	if withNote {
 		shown = append(shown, sh.Note)

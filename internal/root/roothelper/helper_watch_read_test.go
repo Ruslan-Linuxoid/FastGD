@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestTheEndOfAWatchEndsItsRead(t *testing.T) {
@@ -14,13 +13,8 @@ func TestTheEndOfAWatchEndsItsRead(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- s.th.serveWatch(theirs) }()
 	_ = ours.Close()
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the watch did not end with its connection")
+	if err := <-served; err != nil {
+		t.Fatal(err)
 	}
 	buf := make([]byte, 1<<20)
 	if stacks := string(buf[:runtime.Stack(buf, true)]); strings.Contains(stacks, "watch.(*watcher).read(") {

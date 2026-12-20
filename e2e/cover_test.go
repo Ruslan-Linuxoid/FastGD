@@ -19,9 +19,7 @@ func coverEnv(t *testing.T) []string {
 	}
 	top, _, _ := strings.Cut(t.Name(), "/")
 	dir := filepath.Join(root, top)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	coverFolder(t, dir)
 
 	t.Setenv("GOCOVERDIR", dir)
 	return []string{"GOCOVERDIR=" + dir}
@@ -35,17 +33,8 @@ func daemonLog(t *testing.T, out io.Writer) (w io.Writer, done func()) {
 	}
 	top, _, _ := strings.Cut(t.Name(), "/")
 	dir := filepath.Join(root, "_daemon")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.CreateTemp(dir, top+".*.log")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := f.Chmod(0o644); err != nil {
-		t.Fatal(err)
-	}
+	coverFolder(t, dir)
+	f := coverFile(t, dir, top+".*.log")
 	return io.MultiWriter(out, f), func() { _ = f.Close() }
 }
 
@@ -57,17 +46,9 @@ func helperLog(t *testing.T) (env []string, path string) {
 	}
 	top, _, _ := strings.Cut(t.Name(), "/")
 	dir := filepath.Join(root, "_daemon")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.CreateTemp(dir, top+".*.helper.log")
-	if err != nil {
-		t.Fatal(err)
-	}
+	coverFolder(t, dir)
+	f := coverFile(t, dir, top+".*.helper.log")
 	defer func() { _ = f.Close() }()
-	if err := f.Chmod(0o644); err != nil {
-		t.Fatal(err)
-	}
 	return []string{"FASTGD_HELPER_LOG=" + f.Name()}, f.Name()
 }
 
@@ -83,7 +64,34 @@ func followHelper(path string, out io.Writer, done <-chan struct{}) {
 		case <-done:
 			_, _ = io.Copy(out, f)
 			return
-		case <-time.After(20 * time.Millisecond):
+		case <-fast.After(onFast(20 * time.Millisecond)):
 		}
 	}
+}
+
+func coverFolder(t *testing.T, dir string) {
+	t.Helper()
+	rooted(t, func() {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func coverFile(t *testing.T, dir, pattern string) *os.File {
+	t.Helper()
+	var f *os.File
+	rooted(t, func() {
+		var err error
+		if f, err = os.CreateTemp(dir, pattern); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Chmod(0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return f
 }

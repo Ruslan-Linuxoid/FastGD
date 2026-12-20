@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,19 +41,15 @@ func TestAFirstStartWithARefusedSignInWaitsForANewOne(t *testing.T) {
 	e := startEmu(t)
 	e.WriteFile(e.Root(), "a.txt", []byte("the content of a"))
 	g := refusingGoogle(t)
-	dir := t.TempDir()
-	client := filepath.Join(dir, "client_id.json")
-	if err := os.WriteFile(client, []byte(`{"installed":{"client_id":"id","client_secret":"s","auth_uri":"`+
-		g.URL+`/auth","token_uri":"`+g.URL+`/token"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	token := filepath.Join(dir, "token.json")
-	if err := signIn(token, "old"); err != nil {
-		t.Fatal(err)
-	}
-	if err := signin.SaveEmail(token, driveemulator.Email); err != nil {
-		t.Fatal(err)
-	}
+	dir, client, token := signInFiles(t, g.URL)
+	asService(t, "the sign-in is in the state of the service", func() {
+		if err := signIn(token, "old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := signin.SaveEmail(token, driveemulator.Email); err != nil {
+			t.Fatal(err)
+		}
+	})
 	d := newDaemonIn(t, e, dir, client, token)
 	d.readyIn = 2 * time.Minute
 	type seen struct {
@@ -69,7 +63,7 @@ func TestAFirstStartWithARefusedSignInWaitsForANewOne(t *testing.T) {
 	go func() {
 
 		s := seen{status: statusOnceRefused(t, dir), mounted: liveMount(d.mnt)}
-		s.err, s.at = signIn(token, "new"), time.Now()
+		asService(t, "the sign-in is in the state of the service", func() { s.err, s.at = signIn(token, "new"), time.Now() })
 		got <- s
 	}()
 	d.start()
@@ -81,7 +75,7 @@ func TestAFirstStartWithARefusedSignInWaitsForANewOne(t *testing.T) {
 	if took := time.Since(s.at); took > 5*pollEvery {
 		t.Fatalf("the mount came %v after the new sign-in, want %v at most", took, 5*pollEvery)
 	}
-	if !strings.Contains(s.status, "run fastgd auth") || s.mounted {
+	if !strings.Contains(s.status, "run fastgd") || s.mounted {
 		t.Fatalf("with the sign-in refused, the mount is up %v and status tells:\n%s", s.mounted, s.status)
 	}
 	requireContent(t, d.path("a.txt"), "the content of a")
@@ -94,10 +88,10 @@ func TestAFirstStartWithARefusedSignInWaitsForANewOne(t *testing.T) {
 func statusOnceRefused(t *testing.T, dir string) string {
 	t.Helper()
 	var out []byte
-	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		out, _ = exec.CommandContext(t.Context(), daemonBin(t), "status", "--config",
+	for end := fast.Now().Add(onFast(time.Minute)); fast.Now().Before(end); fast.Sleep(onFast(100 * time.Millisecond)) {
+		out, _ = rootCmd(t.Context(), daemonBin(t), "status", "--config",
 			filepath.Join(dir, "config.toml")).CombinedOutput()
-		if strings.Contains(string(out), "run fastgd auth") {
+		if strings.Contains(string(out), "run fastgd") {
 			break
 		}
 	}

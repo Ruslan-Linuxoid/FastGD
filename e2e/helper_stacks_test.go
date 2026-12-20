@@ -3,13 +3,15 @@
 package e2e
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestTheStacksOfTheHelperGoToAFileOfTheirOwn(t *testing.T) {
@@ -50,7 +52,7 @@ func quitWithHelper(t *testing.T, d *daemon) {
 	}
 	select {
 	case <-d.done:
-	case <-time.After(30 * time.Second):
+	case <-fast.After(onFast(30 * time.Second)):
 		t.Fatal("the daemon lives on after SIGQUIT")
 	}
 	waitGone(t, kids[0])
@@ -58,11 +60,23 @@ func quitWithHelper(t *testing.T, d *daemon) {
 
 func waitGone(t *testing.T, pid int) {
 	t.Helper()
-	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-		if err != nil || strings.Contains(string(stat), ") Z ") {
-			return
-		}
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return
 	}
-	t.Fatalf("the helper %d lives on after SIGQUIT", pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	for {
+		_, err := unix.Poll(fds, -1)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 }

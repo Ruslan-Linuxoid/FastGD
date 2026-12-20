@@ -16,7 +16,7 @@ func BenchmarkListOfALargeFolder(b *testing.B) {
 	for _, c := range []struct {
 		n, warm, cold int
 		ceiling       time.Duration
-	}{{10000, 3, 3, 6 * time.Second}, {50000, 2, 0, 30 * time.Second}} {
+	}{{10000, 3, 3, 500 * time.Millisecond}, {50000, 2, 0, 2500 * time.Millisecond}} {
 		b.Run(strconv.Itoa(c.n), func(b *testing.B) {
 			env := largeFolder(b, c.n)
 			warm := timeListings(b, env, c.n, c.warm, false)

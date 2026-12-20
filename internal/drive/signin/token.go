@@ -17,7 +17,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/driveerrors"
 )
 
-var ErrNoToken = errors.New("the token file holds no refresh token: run fastgd auth")
+var ErrNoToken = errors.New("the token file holds no refresh token: run fastgd")
 
 func ReadToken(path string) (*oauth2.Token, error) {
 	data, err := os.ReadFile(path)

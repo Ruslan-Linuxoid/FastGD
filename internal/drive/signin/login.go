@@ -17,13 +17,13 @@ import (
 const loginTimeout = 10 * time.Minute
 
 func Login(
-	ctx context.Context, cfg *oauth2.Config, listen string, out io.Writer, hc *http.Client,
+	ctx context.Context, cfg *oauth2.Config, listen string, out io.Writer, open func(string), hc *http.Client,
 ) (*oauth2.Token, error) {
-	return loginHooked(ctx, cfg, listen, out, hc, nil)
+	return loginHooked(ctx, cfg, listen, out, open, hc, nil)
 }
 
 func loginHooked(
-	ctx context.Context, cfg *oauth2.Config, listen string, out io.Writer, hc *http.Client,
+	ctx context.Context, cfg *oauth2.Config, listen string, out io.Writer, open func(string), hc *http.Client,
 	handedOver func(step string) error,
 ) (*oauth2.Token, error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
@@ -40,8 +40,12 @@ func loginHooked(
 	srv := &http.Server{Handler: redirect{state: state, got: got, handedOver: handedOver}, ReadHeaderTimeout: time.Minute}
 	go srv.Serve(ln)
 	defer srv.Close()
+	address := c.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce, oauth2.S256ChallengeOption(verifier))
 	fmt.Fprintf(out, "open this address in a browser and sign in with the Google account of the Drive:\n\n%s\n\n",
-		c.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce, oauth2.S256ChallengeOption(verifier)))
+		address)
+	if open != nil {
+		open(address)
+	}
 	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
 	var r result

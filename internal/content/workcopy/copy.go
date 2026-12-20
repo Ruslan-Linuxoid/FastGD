@@ -80,6 +80,8 @@ type Copies struct {
 	copies map[stored.Ino]*working
 
 	syncFile syncer
+
+	dropping func() `testhook:"onDropping"`
 }
 
 type working struct {
@@ -157,17 +159,6 @@ func (m *Copies) ResumeLocal(ino stored.Ino, base int64, tail bool) error {
 	w.base, w.tail = base, tail
 	w.pages.Unlock()
 	return nil
-}
-
-func (m *Copies) working(ino stored.Ino) *working {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	w := m.copies[ino]
-	if w == nil {
-		w = &working{}
-		m.copies[ino] = w
-	}
-	return w
 }
 
 type Local struct {

@@ -3,22 +3,23 @@ package linkedfolders
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/actionqueue"
 )
 
 const watchEvery = time.Second
 
 func (m *Manager) Start(ctx context.Context, mount Mount) error {
-	var st syscall.Stat_t
-	if err := syscall.Stat(m.l.MountPoint(), &st); err != nil {
+	top, err := m.b.mounts.Top(m.l.MountPoint())
+	if err != nil {
 		return err
 	}
-	m.b.dev = st.Dev
+	m.b.dev = top.Dev
 	m.b.mount.Store(&mount)
 	m.copies.Mounted(mount)
 	var errs []error
@@ -134,7 +135,7 @@ func (b *bindings) ignore(r folderlist.Row, why string) {
 func (b *bindings) listed(r folderlist.Row) bool { return slices.Contains(b.l.RowsNow(), r) }
 
 func (b *bindings) keep(r folderlist.Row, f folderlist.Folder) {
-	if boundThere(r.Target, f, b.dev) {
+	if b.boundThere(r.Target, f) {
 		b.untold(r.Target)
 		return
 	}
@@ -162,10 +163,16 @@ func (b *bindings) keep(r folderlist.Row, f folderlist.Folder) {
 	b.l.Log().Info("bound a folder of the mount", "folder", f.Path, "at", r.Target)
 }
 
-func boundThere(target string, f folderlist.Folder, dev uint64) bool {
-	var st syscall.Stat_t
-	return syscall.Stat(target, &st) == nil && st.Dev == dev && st.Ino == f.Ino && f.Ino != 0
+func (b *bindings) boundThere(target string, f folderlist.Folder) bool {
+	top, err := b.mounts.Top(target)
+	if err != nil || f.Ino == 0 || top.Type != mounttable.MountType || top.Dev != b.dev {
+		return false
+	}
+	was, ok := b.bind.BoundFrom(target)
+	return top.Root == filepath.Join("/", f.Path) || ok && (top.Root == was || top.Root == was+deletedRoot)
 }
+
+const deletedRoot = "//deleted"
 
 const bindFolder = "bind a folder of the list"
 

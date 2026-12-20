@@ -5,12 +5,16 @@ import (
 	"fmt"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 )
 
 type Host interface {
 	Open(r Root) (p Place, fd int, err error)
 
 	Limit() int
+
+	Clock() clock.Clock
 
 	BeforeWatch()
 

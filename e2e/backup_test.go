@@ -155,12 +155,14 @@ func requireAFolderMadeLaterIsWatched(t *testing.T, e *emu, place string) {
 
 func requireAFolderOfRootStaysOut(t *testing.T, d *daemon, e *emu, place, backup string) {
 	t.Helper()
-	if err := os.Mkdir(filepath.Join(place, "of-root"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(place, "of-root", "r.txt"), []byte("r"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root makes a folder at the place", func() {
+		if err := os.Mkdir(filepath.Join(place, "of-root"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(place, "of-root", "r.txt"), []byte("r"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
 	writePlace(t, place, "after-root.txt", "after")
 	waitBackedUp(t, e, backup, "after-root.txt", "after")
 	if _, ok := e.ByPath("Backup", "of-root"); ok {

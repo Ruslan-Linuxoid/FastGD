@@ -13,6 +13,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/filetree"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/actionqueue"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/sync/lostfound"
 )
 
 var ways = map[string]bool{"from changes": true, "before the upload": false}
@@ -68,6 +69,9 @@ func TestEditHereAndInDriveKeepsDrivesAndShelvesTheLocal(t *testing.T) {
 				t.Fatalf("the file under its own name is dirty=%v with the fileId %s", now.Dirty, now.ID)
 			}
 			s.shelvedOne(t, "a.odt", local)
+			if !s.logs.tells("why=" + lostfound.WhyChangedInDrive) {
+				t.Fatal("the log of the move into Lost and Found does not tell why")
+			}
 			if !s.logs.tells("Reports/2026/a.odt") {
 				t.Fatal("the log does not name the path of the file that went to Lost and Found")
 			}
@@ -173,6 +177,14 @@ func TestFolderDeletedInDriveShelvesWhatWasNotUploaded(t *testing.T) {
 			}
 			if !slices.Contains(s.names(t, lostDir+"/Project/drafts"), "deep") {
 				t.Fatal("Lost and Found lacks the folder deep")
+			}
+
+			hidden := map[string]string{
+				"trashed": `hidden=not shown in the mount: "Project" (id-Project) is in the trash`,
+				"deleted": "lies in folder id-Project, which has no row",
+			}[name]
+			if !s.logs.tells("why="+lostfound.WhyFolderGone) || !s.logs.tells(hidden) {
+				t.Fatalf("the log of the moves into Lost and Found does not tell why, and %q", hidden)
 			}
 		})
 	}

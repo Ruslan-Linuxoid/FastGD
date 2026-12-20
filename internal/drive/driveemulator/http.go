@@ -101,7 +101,7 @@ func pageSize(w http.ResponseWriter, q url.Values) (size int, ok bool) {
 }
 
 func notFound(w http.ResponseWriter, id string) {
-	writeError(w, http.StatusNotFound, "notFound", "File not found: "+id)
+	writeError(w, http.StatusNotFound, "notFound", "File not found: "+id+".")
 }
 
 func writeError(w http.ResponseWriter, code int, reason, message string) {

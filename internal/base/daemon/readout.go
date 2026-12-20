@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/quota"
 	"io"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/daemon/readout"
@@ -70,8 +72,22 @@ func LinkedFolders(dir string) ([]LinkedFolder, error) { return folderlist.Load(
 
 func NewSealKey(path string) error { return encryption.Generate(path) }
 
+func SealKeyText(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			return line, nil
+		}
+	}
+	return "", fmt.Errorf("%s holds no key", path)
+}
+
 type SignedIn = signin.SignedIn
 
-func SignIn(ctx context.Context, clientID, token, listen string, prompts io.Writer) (SignedIn, error) {
-	return signin.SignIn(ctx, clientID, token, listen, prompts)
+func SignIn(ctx context.Context, clientID, token, listen string, prompts io.Writer, open func(string),
+) (SignedIn, error) {
+	return signin.SignIn(ctx, clientID, token, listen, prompts, open)
 }

@@ -45,6 +45,8 @@ type stand struct {
 
 	everywhere bool
 
+	shows map[string]mounttable.Mount
+
 	q *actionqueue.Queue
 }
 
@@ -57,12 +59,6 @@ func newStand(t *testing.T) *stand {
 	env.Emu.WriteFile(s.docs, "a.txt", []byte("a"))
 	env.Start()
 	return s
-}
-
-type standMounts struct{ s *stand }
-
-func (m standMounts) IsOurs(dir string) bool {
-	return m.s.everywhere || mounttable.Table{}.IsOurs(dir)
 }
 
 func (s *stand) manager(t *testing.T, root bool, helper modeswitch.Binder) *linkedfolders.Manager {

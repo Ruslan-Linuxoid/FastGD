@@ -1,8 +1,10 @@
 package conflicts
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/content/localedits"
@@ -69,12 +71,21 @@ func (c *settler) ShelveOrDrop(ctx context.Context, it stored.Item, remote *driv
 	}
 	if was == "" {
 
-		if was, _ = c.store.LastPath(it.ID); was == "" {
-			was = it.Name
+		var perr error
+		if was, perr = lastPath(c.store, it); perr != nil {
+			return perr
 		}
 	}
 	c.log.Error("a file changed here was deleted in Drive for good, and the working copy lacks a part of the version "+
 		"the change was made on: the change is dropped",
 		"path", was, "why", err)
 	return c.takeRemote(it, nil, false)
+}
+
+func lastPath(store *database.Store, it stored.Item) (string, error) {
+	was, err := store.LastPath(it.ID)
+	if err != nil {
+		return "", fmt.Errorf("read the last path of %s: %w", it.ID, err)
+	}
+	return cmp.Or(was, it.Name), nil
 }

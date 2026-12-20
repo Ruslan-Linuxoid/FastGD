@@ -155,22 +155,22 @@ func TestFileIsWrittenAndReadWhileItTakesItsFileID(t *testing.T) {
 	ino, wh := fstest.CreateFile(t, env, "", "busy.bin")
 	rh := fstest.OpenFile(t, env, "busy.bin")
 	defer env.FS.Files.Release(rh)
-	var written atomic.Int64
+	written := writes{n: new(atomic.Int64), more: make(chan struct{}, 1)}
 	stop := make(chan struct{})
 	failed := make(chan error, 1)
-	go busyWriter(env, wh, rh, &written, stop, failed)
-	waitWrites(t, &written, failed, 20)
+	go busyWriter(env, wh, rh, written, stop, failed)
+	waitWrites(t, written, failed, 20)
 	id, err := env.FS.GiveID(ino)
 	if err != nil || drivekinds.IsLocalKey(id) {
 		t.Fatalf("the file took the fileId %q: %v", id, err)
 	}
-	at := written.Load()
-	waitWrites(t, &written, failed, at+20)
+	at := written.n.Load()
+	waitWrites(t, written, failed, at+20)
 	close(stop)
 	if err := <-failed; err != nil {
 		t.Fatal(err)
 	}
-	want := make([]byte, written.Load())
+	want := make([]byte, written.n.Load())
 	for i := range want {
 		want[i] = byte(i)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/foldercopy"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/linkedfolders"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/mounttable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/root/rootfiles"
 )
 
@@ -61,6 +62,10 @@ func (b switchBinder) Unbind(string) error {
 type switchMounts struct{ z *switchRace }
 
 func (m switchMounts) IsOurs(string) bool { return m.z.mounted.Load() }
+
+func (switchMounts) Top(string) (mounttable.Mount, error) {
+	return mounttable.Mount{Dev: 1, Root: "/", Type: mounttable.MountType}, nil
+}
 
 type switchSteps struct {
 	foldercopy.StepTaker

@@ -114,13 +114,15 @@ func literal(e ast.Expr) string {
 func beginBehind(t *testing.T, d *daemon, place string, from folderlist.Mode) {
 	t.Helper()
 	places := filepath.Join(d.dir, "helper", "places.json")
-	if _, err := rootfiles.ApprovePlace(places, rootfiles.Place{Target: place, Mode: folderlist.Stream}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := rootfiles.BeginSwitch(places,
-		rootfiles.Switch{Target: place, From: from, To: folderlist.Stream}); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "root approves and begins the change, as the mount command run as root does", func() {
+		if _, err := rootfiles.ApprovePlace(places, rootfiles.Place{Target: place, Mode: folderlist.Stream}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := rootfiles.BeginSwitch(places,
+			rootfiles.Switch{Target: place, From: from, To: folderlist.Stream}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func waitChangeToStreamEnded(t *testing.T, d *daemon, place string) {

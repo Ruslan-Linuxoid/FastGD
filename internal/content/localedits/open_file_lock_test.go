@@ -5,11 +5,13 @@ package localedits_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/content/localedits/editstate"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/mount/filesystem/fstest"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
 )
@@ -32,14 +34,20 @@ func TestAFileLockedForLongHoldsNoOtherFile(t *testing.T) {
 	}()
 
 	env.Clock.Advance(20 * time.Minute)
-	fstest.Within(t, "the upload round", func() {
-		if n := env.FS.SyncOnce(context.Background()); n != 1 {
-			t.Errorf("the round took %d uploads, want that of the other file alone", n)
+	if n := env.FS.SyncOnce(context.Background()); n != 1 {
+		t.Errorf("the round took %d uploads, want that of the other file alone", n)
+	}
+	fstest.InDrive(t, env, "other.txt")
+	env.FS.SaveSizes()
+
+	slowState := env.FS.Edits().Keeper.State(fstest.Item(t, env, "slow.bin").Item)
+	waits := make(chan struct{})
+	var once sync.Once
+	env.FS.Edits().Keeper.OnFound(func(st *editstate.State) {
+		if st == slowState {
+			once.Do(func() { close(waits) })
 		}
 	})
-	fstest.InDrive(t, env, "other.txt")
-	fstest.Within(t, "the save of sizes", env.FS.SaveSizes)
-
 	opened := make(chan uint64)
 	go func() {
 		again, err := env.FS.Files.Open(context.Background(), slow, syscall.O_WRONLY)
@@ -48,13 +56,11 @@ func TestAFileLockedForLongHoldsNoOtherFile(t *testing.T) {
 		}
 		opened <- again
 	}()
-	time.Sleep(50 * time.Millisecond)
-	fstest.Within(t, "the stat of another file", func() {
-		if _, err := env.FS.Nodes.GetAttr(other); err != nil {
-			t.Error(err)
-		}
-	})
-	fstest.Within(t, "the listing of the folder", func() { env.Names("") })
+	<-waits
+	if _, err := env.FS.Nodes.GetAttr(other); err != nil {
+		t.Error(err)
+	}
+	env.Names("")
 	select {
 	case <-opened:
 		t.Fatal("scenario not built: the open of the locked file did not wait")
@@ -78,7 +84,7 @@ func holdState(t *testing.T, env *testenv.Env, it stored.Item) (release func()) 
 			return errHeld
 		})
 	}()
-	fstest.Within(t, "the lock of the file", func() { <-locked })
+	<-locked
 	return func() {
 		close(goOn)
 		if err := <-done; !errors.Is(err, errHeld) {

@@ -41,13 +41,15 @@ func TestARemoveStopsAPassAtTheEndOfItsStep(t *testing.T) {
 	}
 	left := filesAt(place)
 
-	time.Sleep(5 * perFile)
+	fast.Sleep(onFast(5 * perFile))
 	if n := filesAt(place); n != left || n >= files {
 		t.Fatalf("the place holds %d files after the remove, %d at it, of %d", n, left, files)
 	}
-	if kept, err := filepath.Glob(filepath.Join(d.cache, "copies", "*")); err != nil || len(kept) != 0 {
-		t.Fatalf("the copy keeps %v after its remove, %v", kept, err)
-	}
+	asService(t, "the state of a copy is in the cache of the service, which the owner does not list", func() {
+		if kept, err := filepath.Glob(filepath.Join(d.cache, "copies", "*")); err != nil || len(kept) != 0 {
+			t.Fatalf("the copy keeps %v after its remove, %v", kept, err)
+		}
+	})
 	if out := d.mustMount("list"); strings.Contains(out, place) {
 		t.Fatalf("mount list shows %q after the remove", out)
 	}

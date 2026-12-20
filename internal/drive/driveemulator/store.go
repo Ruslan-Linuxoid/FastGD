@@ -48,7 +48,7 @@ func (e *store) checkCreate(meta *drive.File) *refusal {
 func (e *store) intoFolder(p string, folder bool) *refusal {
 	pf, ok := e.files[p]
 	if !ok || pf.MimeType != MimeFolder {
-		return &refusal{http.StatusNotFound, "notFound", "File not found: " + p}
+		return &refusal{http.StatusNotFound, "notFound", "File not found: " + p + "."}
 	}
 	if pf.CannotAddChildren {
 		return denied()

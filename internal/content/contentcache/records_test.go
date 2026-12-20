@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Ruslan-Linuxoid/FastGD/internal/base/clock"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivekinds"
@@ -140,7 +141,7 @@ func TestRoomAtAStartComesFromTheRecords(t *testing.T) {
 	}
 	c, err := New(Options{Queue: actionqueue.New(),
 		Dir: filepath.Join(t.TempDir(), "content"), Records: rec, Size: 1 << 30,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0)),
 	})
 	if err != nil {
 		t.Fatal(err)

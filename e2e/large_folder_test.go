@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +29,7 @@ func TestTheListingOfALargeFolderIsTimed(t *testing.T) {
 	t.Logf("start with the first load of %d items: %v", largeFolderFiles+2, time.Since(began))
 	for _, run := range []string{"first", "again"} {
 		began := time.Now()
-		out, err := exec.CommandContext(t.Context(), "ls", "-l", d.path("big")).Output()
+		out, err := ownerCmd(t, "ls", "-l", d.path("big")).Output()
 		took := time.Since(began)
 		if err != nil {
 			t.Fatal(err)

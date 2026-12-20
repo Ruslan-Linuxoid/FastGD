@@ -8,13 +8,9 @@ import (
 )
 
 type Quota struct {
-	Limit        int64
-	Usage        int64
-	InDrive      int64
-	InDriveTrash int64
+	Limit int64
+	Usage int64
 }
-
-func (q Quota) Files() int64 { return max(q.InDrive-q.InDriveTrash, 0) }
 
 type Account struct {
 	Quota Quota
@@ -23,7 +19,7 @@ type Account struct {
 
 func (c *Client) Account(ctx context.Context) (Account, error) {
 	a, err := get(ctx, c.t, costOther, func() (*drive.About, error) {
-		return c.t.svc.About.Get().Fields("storageQuota(limit,usage,usageInDrive,usageInDriveTrash)," +
+		return c.t.svc.About.Get().Fields("storageQuota(limit,usage)," +
 			"user(emailAddress)").Context(ctx).Do()
 	})
 	if err != nil {
@@ -32,7 +28,7 @@ func (c *Client) Account(ctx context.Context) (Account, error) {
 	var out Account
 	if a.StorageQuota != nil {
 		q := a.StorageQuota
-		out.Quota = Quota{Limit: q.Limit, Usage: q.Usage, InDrive: q.UsageInDrive, InDriveTrash: q.UsageInDriveTrash}
+		out.Quota = Quota{Limit: q.Limit, Usage: q.Usage}
 	}
 	if a.User != nil {
 		out.Email = a.User.EmailAddress

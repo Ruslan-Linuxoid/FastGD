@@ -34,6 +34,7 @@ func uploadedSince(s *database.Store, since time.Time) (int64, error) {
 
 func addUsage(s *database.Store, at time.Time, units, bytes int64, since time.Time) error {
 	return s.InTx("add usage", func(tx database.Tx) error {
+		tx.Beside()
 		if _, err := tx.Exec(`DELETE FROM usage WHERE minute < ?`, minuteOf(since)); err != nil {
 			return err
 		}

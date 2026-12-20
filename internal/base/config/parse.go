@@ -10,13 +10,13 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-func checkRequired(md *toml.MetaData) error {
-
-	required := []string{"mount_in", "cache_dir", "cache_size", "token_file", "uid", "gid"}
-	for _, k := range required {
-		if !md.IsDefined(k) {
-			return &Error{Key: k, Reason: "missing"}
-		}
+func checkOwner(md *toml.MetaData) error {
+	uid, gid := md.IsDefined("uid"), md.IsDefined("gid")
+	switch {
+	case uid && !gid:
+		return &Error{Key: "gid", Reason: "missing: uid and gid go together"}
+	case gid && !uid:
+		return &Error{Key: "uid", Reason: "missing: uid and gid go together"}
 	}
 	return nil
 }
@@ -93,13 +93,15 @@ func readPaths(md *toml.MetaData, f *file, c *Config) error {
 		key string
 		val string
 		dst *string
+		def string
 	}{
-		{"mount_in", f.MountIn, &c.MountIn},
-		{"cache_dir", f.CacheDir, &c.CacheDir},
-		{"client_id_file", f.ClientIDFile, &c.ClientIDFile},
-		{"token_file", f.TokenFile, &c.TokenFile},
+		{"mount_in", f.MountIn, &c.MountIn, DefaultMountIn},
+		{"cache_dir", f.CacheDir, &c.CacheDir, DefaultCacheDir},
+		{"client_id_file", f.ClientIDFile, &c.ClientIDFile, ""},
+		{"token_file", f.TokenFile, &c.TokenFile, DefaultTokenFile},
 	} {
-		if p.key == "client_id_file" && !md.IsDefined(p.key) {
+		if !md.IsDefined(p.key) {
+			*p.dst = p.def
 			continue
 		}
 		if !filepath.IsAbs(p.val) {
@@ -110,7 +112,10 @@ func readPaths(md *toml.MetaData, f *file, c *Config) error {
 	return nil
 }
 
-func readCacheSize(_ *toml.MetaData, f *file, c *Config) error {
+func readCacheSize(md *toml.MetaData, f *file, c *Config) error {
+	if !md.IsDefined("cache_size") {
+		return nil
+	}
 	size, err := ParseSize(f.CacheSize)
 	if err != nil {
 		return &Error{Key: "cache_size", Reason: err.Error()}
@@ -124,7 +129,14 @@ func readCacheSize(_ *toml.MetaData, f *file, c *Config) error {
 	return nil
 }
 
-func readOwner(_ *toml.MetaData, f *file, c *Config) error {
+func readOwner(md *toml.MetaData, f *file, c *Config) error {
+	if err := checkOwner(md); err != nil {
+		return err
+	}
+	c.HasOwner = md.IsDefined("uid")
+	if !c.HasOwner {
+		return nil
+	}
 	for _, p := range []struct {
 		key string
 		val int64

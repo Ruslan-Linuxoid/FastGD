@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -80,6 +81,9 @@ func interval(env string, log *slog.Logger) (time.Duration, error) {
 
 func cacheLimit(cfg *config.Config, log *slog.Logger) (size, least int64, err error) {
 	size, least = cfg.CacheSize, int64(config.MinCacheSize)
+	if size == 0 {
+		size = math.MaxInt64
+	}
 	v := os.Getenv(cacheLimitEnv)
 	if v == "" {
 		return size, least, nil

@@ -135,7 +135,9 @@ func (f *FS) AgeSwaps(n int) error {
 		why[src] = "aged by a test"
 	}
 	for range n {
-		f.swaps.Tries.Tried(f.log, f.store.db, waits, why, nil)
+		if err := f.swaps.Tries.Tried(f.log, f.store.db, waits, why, nil); err != nil {
+			return err
+		}
 	}
 	return nil
 }

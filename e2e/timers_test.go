@@ -22,6 +22,8 @@ const speedup = 10
 
 var fast = clock.Scaled{At: time.Now(), K: speedup}
 
+func onFast(d time.Duration) time.Duration { return d * speedup }
+
 func shortTimers() []string {
 	return []string{fmt.Sprintf("%s=%d@%d", fastgd.ClockEnv, fast.K, fast.At.UnixNano()),
 		"FASTGD_POLL_EVERY=" + pollEvery.String(), "FASTGD_COPY_EVERY=" + copyEvery.String(),

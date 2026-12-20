@@ -36,26 +36,24 @@ const stopGraceEnv = "FASTGD_STOP_GRACE"
 
 func Run(cfg *config.Config, runAs string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	priv, lock, err := startLocked(cfg, runAs, log)
-	if err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	priv, lock, done, err := startSignedIn(ctx, cfg, runAs, log)
+	if done || err != nil {
 		return err
 	}
 	defer lock.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
 
-	cl, err := driveClient(ctx, cfg, log)
+	cl, env, err := signedInClient(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
-	if cfg.MountPoint, err = mountFolder(ctx, cfg, signin.AskEmail(cl), log); err != nil {
-		return err
-	}
-	if err := prepareMountPoint(cfg.MountPoint, log); err != nil {
-		return err
-	}
-	env, err := testOverrides(cfg, log)
+	cfg.MountPoint, err = mountFolder(ctx, cfg, signin.AskEmail(cl), env.leastBackoff, env.clock.After, log)
 	if err != nil {
+		return err
+	}
+	vol := mounterOf(priv, log)
+	if err := vol.prepare(cfg.MountPoint); err != nil {
 		return err
 	}
 	opt := filesystem.Options{
@@ -82,12 +80,12 @@ func Run(cfg *config.Config, runAs string) error {
 		return err
 	}
 	bm := openBinds(cfg, priv, env, q, log)
-	srv, err := fuseserver.Mount(cfg.MountPoint, fsys)
+	srv, err := vol.mount(cfg.MountPoint, fsys)
 	if err != nil {
 		return errors.Join(err, fsys.Close())
 	}
 	log.Info("mounted", "at", cfg.MountPoint, "writes", cfg.Write)
-	m := &mounted{cfg: cfg, log: log, clock: opt.Clock, fsys: fsys, srv: srv, grace: env.grace, binds: bm}
+	m := &mounted{cfg: cfg, log: log, clock: opt.Clock, fsys: fsys, srv: srv, vol: vol, grace: env.grace, binds: bm}
 	m.unbind = watchBinds(bm, fsys, log)
 	return serveMounted(ctx.Done(), m)
 }
@@ -98,6 +96,7 @@ type mounted struct {
 	clock clock.Clock
 	fsys  *filesystem.FS
 	srv   *fuse.Server
+	vol   mounter
 
 	grace time.Duration
 	binds *linkedfolders.Manager
@@ -155,7 +154,7 @@ func (m *mounted) endedEarly(stopped <-chan struct{}) (bool, error) {
 	case <-m.fsys.Distrusted():
 
 		m.unbind()
-		unmount(m.srv, m.cfg.MountPoint, m.log)
+		m.vol.unmount(m.srv, m.cfg.MountPoint)
 		return true, errors.Join(recovery.ErrUntrusted, m.closeCore())
 	case <-stopped:
 		return false, nil
@@ -166,7 +165,7 @@ func (m *mounted) shutDown() error {
 	m.log.Info("unmounting")
 	notifySystemd(m.log, systemd.SdNotifyStopping)
 	m.unbind()
-	unmount(m.srv, m.cfg.MountPoint, m.log)
+	m.vol.unmount(m.srv, m.cfg.MountPoint)
 
 	m.stopControl()
 	if !m.fsys.Drain(m.grace) {
@@ -188,7 +187,7 @@ func (m *mounted) shutDown() error {
 func driveClient(ctx context.Context, cfg *config.Config, log *slog.Logger) (*driveapi.Client, error) {
 	speed := driveapi.Speed{Download: cfg.MaxDownloadSpeed, Upload: cfg.MaxUploadSpeed}
 	u, ro := driveURL(cfg), !cfg.Write
-	if u != "" && cfg.ClientIDFile == os.DevNull {
+	if tokenless(cfg) {
 
 		return driveapi.New(ctx, driveapi.Options{BaseURL: u, Link: emulatorLink(), Speed: speed, Log: log, ReadOnly: ro})
 	}

@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -20,7 +19,7 @@ import (
 
 func sealKey(t *testing.T, d *daemon) string {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "seal-key", "--config",
+	out, err := rootCmd(t.Context(), daemonBin(t), "seal-key", "--config",
 		filepath.Join(d.dir, "config.toml")).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "keep a copy") {
 		t.Fatalf("seal-key: %v\n%s", err, out)
@@ -30,7 +29,7 @@ func sealKey(t *testing.T, d *daemon) string {
 
 func opened(t *testing.T, key string, sealed []byte) []byte {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "age", "-d", "-i", key)
+	cmd := rootCmd(t.Context(), "age", "-d", "-i", key)
 	cmd.Stdin = bytes.NewReader(sealed)
 	out, err := cmd.Output()
 	if err != nil {
@@ -172,7 +171,9 @@ func TestASealedFileReadsFromTheMiddle(t *testing.T) {
 	}
 	other.stop()
 
-	dropAllBut(t, d.cache, "mounts.json")
+	asService(t, "the cache is the service's, and a cache with its list alone is one a new database starts from", func() {
+		dropAllBut(t, d.cache, "mounts.json")
+	})
 	d.start()
 	w, err := os.OpenFile(d.path("Vault/big.bin"), os.O_WRONLY, 0)
 	if err != nil {
@@ -210,13 +211,15 @@ func dropAllBut(t *testing.T, dir, keep string) {
 
 func copyKey(t *testing.T, key string, d *daemon) {
 	t.Helper()
-	data, err := os.ReadFile(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(d.dir, "seal.key"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "the key of sealed files is root's alone, as the package keeps it beside its config", func() {
+		data, err := os.ReadFile(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d.dir, "seal.key"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func requireKeyless(t *testing.T, e *emu) {
@@ -227,7 +230,7 @@ func requireKeyless(t *testing.T, e *emu) {
 		t.Fatalf("a sealed file without the key reads with %v, want EIO", err)
 	}
 	requireContent(t, keyless.path("open.txt"), "open")
-	out, _ := exec.CommandContext(t.Context(), daemonBin(t), "status", "--config",
+	out, _ := rootCmd(t.Context(), daemonBin(t), "status", "--config",
 		filepath.Join(keyless.dir, "config.toml")).CombinedOutput()
 	if !strings.Contains(string(out), "the key of sealed files is not there") || !strings.Contains(string(out),
 		"Vault/big.bin") {

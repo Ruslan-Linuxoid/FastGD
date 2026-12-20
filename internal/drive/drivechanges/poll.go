@@ -113,7 +113,6 @@ func (f *Changes) RefreshQuota(ctx context.Context) error {
 	if err := f.limits.Keep(a.Quota); err != nil {
 		return err
 	}
-	f.cache.SetDriveFiles(a.Quota.Files())
 	email, _, err := f.store.GetState(statekeys.Email)
 	if err != nil {
 		f.log.Warn("read the account's email", "err", err)

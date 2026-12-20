@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,6 +64,9 @@ func pjdfstestShard(t *testing.T, k int) {
 	defer watchEmuMemory(t, e)()
 	failed, outs := runAllPjdfstest(t, d, tests, files)
 	if wrong = append(wrong, pjdfstestAgainstList(failed, skip)...); len(wrong) > 0 {
+
+		logLostNotes(t, d)
+		keepDaemonState(t, d)
 		t.Fatalf("pjdfstest against pjdfstest_skip.txt:\n%s\nthe lines of TAP of these checks:\n%s",
 			strings.Join(wrong, "\n"), strings.Join(tapLinesOf(wrong, outs), "\n"))
 	}
@@ -73,7 +75,7 @@ func pjdfstestShard(t *testing.T, k int) {
 func pjdfstestWithValues(t *testing.T) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "pjdfstest")
-	if out, err := exec.CommandContext(t.Context(), "cp", "-a", pjdfstestDir, root).CombinedOutput(); err != nil {
+	if out, err := ownerCmd(t, "cp", "-a", pjdfstestDir, root).CombinedOutput(); err != nil {
 		t.Fatalf("cp %s: %v\n%s", pjdfstestDir, err, out)
 	}
 	misc := filepath.Join(root, "tests", "misc.sh")
@@ -95,6 +97,8 @@ func pjdfstestWithValues(t *testing.T) string {
 		t.Fatal(err)
 	}
 	splitChown00(t, filepath.Join(root, "tests"))
+	splitRenameSticky(t, filepath.Join(root, "tests"), "09.t")
+	splitRenameSticky(t, filepath.Join(root, "tests"), "10.t")
 	return root
 }
 
@@ -168,9 +172,12 @@ func pjdfstestNamesNone(skip map[string]pjdfstestSkipped, tests string, all []st
 
 func runPjdfstest(t *testing.T, f, dir string) ([]int, []byte) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", f)
+	stop := fast.AfterFunc(onFast(10*time.Minute), cancel)
+	defer stop.Stop()
+	cmd := rootTool(ctx, "pjdfstest checks the calls of POSIX as root, chown and the rights of other users among them",
+		"bash", f)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	bad := failedChecks(out)

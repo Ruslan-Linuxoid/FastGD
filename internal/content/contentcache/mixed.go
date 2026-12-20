@@ -72,9 +72,7 @@ func (k *checks) finishCheck(g *gen, f File, ch *check) {
 	} else {
 		mixed = k.runCheck(g, f, ch)
 	}
-	if fn := k.beforeDone.Load(); fn != nil {
-		(*fn)(f.Ino)
-	}
+	atStep(k.c.dl, stepCheckDone, f.Ino)
 	t.Done()
 	close(ch.done)
 	if errors.Is(ch.err, fs.ErrNotExist) {

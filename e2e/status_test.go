@@ -5,7 +5,6 @@ package e2e
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,7 +18,7 @@ func TestDfShowsTheDriveQuota(t *testing.T) {
 	d := newDaemon(t, e)
 	d.start()
 	waitFor(t, "df to show the quota", func() bool {
-		out, err := exec.CommandContext(t.Context(), "df", "-B1", "--output=size,avail", d.mnt).Output()
+		out, err := ownerCmd(t, "df", "-B1", "--output=size,avail", d.mnt).Output()
 		if err != nil {
 			return false
 		}
@@ -35,7 +34,7 @@ func TestDfShowsTheDriveQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "df to count the upload", func() bool {
-		out, err := exec.CommandContext(t.Context(), "df", "-B1", "--output=avail", d.mnt).Output()
+		out, err := ownerCmd(t, "df", "-B1", "--output=avail", d.mnt).Output()
 		if err != nil {
 			return false
 		}
@@ -47,7 +46,7 @@ func TestDfShowsTheDriveQuota(t *testing.T) {
 
 func status(t *testing.T, d *daemon) string {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), daemonBin(t), "status", "--config", filepath.Join(d.dir,
+	out, err := rootCmd(t.Context(), daemonBin(t), "status", "--config", filepath.Join(d.dir,
 		"config.toml")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("status: %v\n%s", err, out)
@@ -82,14 +81,18 @@ func TestStatusWithTheDaemonUpAndDown(t *testing.T) {
 func requireStatusOfAStoppedDaemonLeavesTheDatabaseAlone(t *testing.T, d *daemon) {
 	t.Helper()
 	db := filepath.Join(d.cache, "meta.db")
-	before, err := os.Stat(db)
+	stat := func() (fi os.FileInfo, err error) {
+		asService(t, "the database is in the cache of the service", func() { fi, err = os.Stat(db) })
+		return fi, err
+	}
+	before, err := stat()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out := status(t, d); !strings.Contains(out, "stuck.txt") {
 		t.Fatalf("status with the daemon stopped:\n%s", out)
 	}
-	if after, err := os.Stat(db); err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+	if after, err := stat(); err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 		t.Fatalf("status changed the database: %v", err)
 	}
 }

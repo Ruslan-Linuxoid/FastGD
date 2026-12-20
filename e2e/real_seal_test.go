@@ -16,6 +16,7 @@ import (
 )
 
 func TestRealSealedFolder(t *testing.T) {
+	needsCarriedKey(t)
 	r := testenv.RealDrive(t)
 	d := newRealDaemon(t, r, startProxy(t))
 	key := sealKey(t, d)
@@ -69,6 +70,7 @@ func media(t *testing.T, r *testenv.Real, id string) ([]byte, int, error) {
 }
 
 func TestRealSealedOverKeepsNoOpenRevision(t *testing.T) {
+	needsCarriedKey(t)
 	r := testenv.RealDrive(t)
 	d := newRealDaemon(t, r, startProxy(t))
 	sealKey(t, d)

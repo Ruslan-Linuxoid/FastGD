@@ -19,11 +19,11 @@ func TestAWatchOfAPlaceTheKernelTookOffIsToldAndSetAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	roots := []Root{{Root: s.place, Source: source}}
+	roots := s.roots(Root{Root: s.place, Source: source})
 	w.set(s.host, roots)
-	ws.next(t, "the change of the place as its watch is set")
+	ws.next(t)
 	w.mu.Lock()
 	for wd, d := range w.dirs {
 		if d.root == s.place && d.rel == "." {
@@ -31,15 +31,15 @@ func TestAWatchOfAPlaceTheKernelTookOffIsToldAndSetAgain(t *testing.T) {
 		}
 	}
 	w.mu.Unlock()
-	if ev := ws.next(t, "the end of the watch"); ev.Root != s.place || ev.Error == "" {
+	if ev := ws.next(t); ev.Root != s.place || ev.Error == "" {
 		t.Fatalf("the end of the watch told %+v", ev)
 	}
 
-	w.set(s.host, nil)
+	w.set(s.host, s.roots())
 	w.set(s.host, roots)
-	ws.next(t, "the change of the place as its watch is set again")
+	ws.next(t)
 	ws.put(t, map[string]string{"b.txt": "b"})
-	if ev := ws.next(t, "a write at the place watched again"); ev.Root != s.place || ev.Error != "" {
+	if ev := ws.next(t); ev.Root != s.place || ev.Error != "" {
 		t.Fatalf("the watch told %+v", ev)
 	}
 }

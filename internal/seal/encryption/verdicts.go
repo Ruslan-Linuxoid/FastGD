@@ -7,7 +7,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
 )
 
-func (p *Policy) RefusedMove(src stored.Item, to string) (refusal syscall.Errno, inside string) {
+func (p *Policy) refusedMove(src stored.Item, to string) (refusal syscall.Errno, inside string) {
 	marks := p.Marked()
 	if len(marks) == 0 || src.SealedFolder || nearest(p.store, src.Parent, marks) == nearest(p.store, to, marks) {
 		return 0, ""

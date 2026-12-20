@@ -24,7 +24,7 @@ func (m *Copies) Holds(r folderlist.Row, src string) (func(roothelper.LocalEntry
 		told := func() string {
 			if want == "" {
 
-				want, _ = fileSum(filepath.Join(src, rec.inDrive(e.Rel)))
+				want, _ = m.copier.SumOf(filepath.Join(src, rec.inDrive(e.Rel)))
 			}
 			return want
 		}

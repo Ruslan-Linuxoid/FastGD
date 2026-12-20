@@ -31,7 +31,7 @@ func TestAnAnswerOfSeveralLinesReachesTheCommandWhole(t *testing.T) {
 func TestAStopDoesNotWaitForARequestThatHasNotCome(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "control.sock")
-	stop, err := Serve(path, fakeSync{}, nil, slog.New(slog.DiscardHandler))
+	stop, err := server{requestWait: time.Hour}.serve(path, fakeSync{}, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,9 +49,5 @@ func TestAStopDoesNotWaitForARequestThatHasNotCome(t *testing.T) {
 		stop()
 		close(stopped)
 	}()
-	select {
-	case <-stopped:
-	case <-time.After(requestWait / 2):
-		t.Fatalf("the stop waits for a request that has not come, up to %s", requestWait)
-	}
+	<-stopped
 }

@@ -19,21 +19,31 @@ import (
 
 const carriedKeyEnv = "FASTGD_REAL_CARRIED_KEY"
 
+func needsCarriedKey(t *testing.T) {
+	t.Helper()
+	if os.Getenv(carriedKeyEnv) == "" {
+		t.Fatal("runs only in the check of a release, make release: the daemon sees the marks to seal only on " +
+			"the key the program carries, and " + carriedKeyEnv + " is not set")
+	}
+}
+
 const realReady = 5 * time.Minute
 
 func newRealDaemon(t *testing.T, r *testenv.Real, p *proxy) *daemon {
 	t.Helper()
 	dir := t.TempDir()
-	clientID, token := filepath.Join(dir, "client_id.json"), filepath.Join(dir, "token.json")
-	for from, to := range map[string]string{"client_id.json": clientID, "token.json": token} {
-		data, err := os.ReadFile(filepath.Join(r.Dir, from))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(to, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	openPath(t, dir)
+	clientID := filepath.Join(dir, "client_id.json")
+	token := filepath.Join(serviceDir(t, filepath.Join(dir, "state")), "token.json")
+	if err := os.WriteFile(clientID, readRealFile(t, r, "client_id.json"), 0o644); err != nil {
+		t.Fatal(err)
 	}
+	data := readRealFile(t, r, "token.json")
+	asService(t, "the token is in the state of the service", func() {
+		if err := os.WriteFile(token, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if os.Getenv(carriedKeyEnv) != "" {
 		clientID = ""
 	}
@@ -42,10 +52,19 @@ func newRealDaemon(t *testing.T, r *testenv.Real, p *proxy) *daemon {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.mnt = config.MountFolder(dir, a.Email)
+	d.mnt = config.MountFolder(filepath.Dir(d.mnt), a.Email)
 	d.readyIn = realReady
 	d.env = []string{"HTTPS_PROXY=" + p.url, "NO_PROXY="}
 	return d
+}
+
+func readRealFile(t *testing.T, r *testenv.Real, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(r.Dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func inFolder(d *daemon, r *testenv.Real, name string) string {

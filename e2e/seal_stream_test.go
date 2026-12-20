@@ -39,7 +39,11 @@ func TestASealedDownloadTurnsAStream(t *testing.T) {
 
 func rowAt(t *testing.T, d *daemon, place string) folderlist.Row {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(d.cache, "mounts.json"))
+	var data []byte
+	var err error
+	asService(t, "the list is in the cache of the service", func() {
+		data, err = os.ReadFile(filepath.Join(d.cache, "mounts.json"))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

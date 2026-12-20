@@ -64,7 +64,7 @@ func openBelow(q database.DB, id string) (int, error) {
 			UNION ALL SELECT items.id, down.n + 1 FROM items JOIN down ON items.parent = down.id
 				WHERE down.n < ?
 		) SELECT count(*) FROM (SELECT 1 FROM items JOIN down ON items.id = down.id
-			WHERE down.n > 0 AND items.kind = ? AND items.seal_size = 0 AND items.trashed = 0
+			WHERE down.n > 0 AND items.kind = CAST(? AS INTEGER) AND items.seal_size = 0 AND items.trashed = 0
 				AND items.service = 0 AND items.lost = 0 LIMIT 1)`,
 		id, drivekinds.WalkDepth, drivekinds.KindFile).Scan(&n)
 	if err != nil {
@@ -82,6 +82,10 @@ func sealedFolders(q database.DB) ([]string, error) {
 }
 
 func setSealedFolder(s *database.Store, id string, on bool) error {
+	var was bool
+	if err := s.Read().QueryRow(`SELECT sealed_folder FROM items WHERE id = ?`, id).Scan(&was); err == nil && was == on {
+		return nil
+	}
 	return s.InTx("mark to seal "+id, func(tx database.Tx) error {
 		_, err := tx.Exec(`UPDATE items SET sealed_folder = ? WHERE id = ?`, on, id)
 		return err
@@ -94,7 +98,7 @@ func sealedOutside(q database.DB) ([]string, error) {
 	return idsOf(q, `WITH RECURSIVE marked(id, n) AS (
 			SELECT id, 0 FROM items WHERE sealed_folder = 1 AND shared = 0 AND not_mine = 0
 			UNION ALL SELECT items.id, marked.n + 1 FROM items JOIN marked ON items.parent = marked.id
-				WHERE marked.n < ? AND items.kind = ? AND items.shared = 0 AND items.not_mine = 0
+				WHERE marked.n < ? AND items.kind = CAST(? AS INTEGER) AND items.shared = 0 AND items.not_mine = 0
 		) SELECT id FROM items WHERE seal_size > 0 AND trashed = 0 AND r_exists = 1
 			AND shared = 0 AND not_mine = 0
 			AND parent NOT IN (SELECT id FROM marked) ORDER BY id LIMIT ?`,

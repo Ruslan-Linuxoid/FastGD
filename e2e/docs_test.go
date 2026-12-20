@@ -5,7 +5,6 @@ package e2e
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -89,7 +88,7 @@ func requireLinkFileReadsItsPage(t *testing.T, d *daemon, form string) {
 		t.Fatalf("the link file of %s reads %q", url, page)
 	}
 	fi, err := os.Stat(d.path("Report.gdoc"))
-	if err != nil || fi.Size() != int64(len(page)) || fi.Mode() != 0o444 {
+	if err != nil || fi.Size() != int64(len(page)) || fi.Mode() != 0o400 {
 		t.Fatalf("the link file: %v, %v; want a read-only file of %d bytes", fi, err, len(page))
 	}
 	if got, err := os.ReadFile(d.path("Poll.gform")); err != nil ||
@@ -108,7 +107,7 @@ func requireLinkFileTakesNoWrites(t *testing.T, d *daemon, page []byte) {
 		t.Fatalf("truncate of a link file: %v, want EACCES", err)
 	}
 	copied := filepath.Join(t.TempDir(), "copy.gdoc")
-	if out, err := exec.CommandContext(t.Context(), "cp", d.path("Report.gdoc"), copied).CombinedOutput(); err != nil {
+	if out, err := ownerCmd(t, "cp", d.path("Report.gdoc"), copied).CombinedOutput(); err != nil {
 		t.Fatalf("cp of a link file: %v: %s", err, out)
 	}
 	if got, err := os.ReadFile(copied); err != nil || string(got) != string(page) {

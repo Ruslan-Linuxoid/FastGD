@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,7 +18,13 @@ import (
 
 func duBytes(t *testing.T, dir string) int64 {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "du", "-s", "-B1", dir).Output()
+	cmd := exec.CommandContext(t.Context(), "du", "-s", "-B1", dir)
+	var out []byte
+	var err error
+	asService(t, "the content is in the cache of the service", func() {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: daemonUID, Gid: daemonGID}}
+		out, err = cmd.Output()
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

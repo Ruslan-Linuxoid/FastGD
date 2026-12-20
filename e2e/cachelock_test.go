@@ -23,6 +23,9 @@ func (d *daemon) setConfig(from, to string) {
 	if err != nil {
 		d.t.Fatal(err)
 	}
+	if !strings.Contains(string(b), strconv.Quote(from)) {
+		d.t.Fatalf("the config has no %q", from)
+	}
 	b = []byte(strings.Replace(string(b), strconv.Quote(from), strconv.Quote(to), 1))
 	if err := os.WriteFile(cfg, b, 0o644); err != nil {
 		d.t.Fatal(err)
@@ -48,9 +51,11 @@ func TestTheLockOfAKilledDaemonHoldsNoStartBack(t *testing.T) {
 	d := newDaemon(t, e)
 	d.start()
 	d.kill()
-	if _, err := os.Stat(filepath.Join(d.cache, "daemon.lock")); err != nil {
-		t.Fatalf("the killed daemon left no file of its lock: %v", err)
-	}
+	asService(t, "the lock is in the cache of the service", func() {
+		if _, err := os.Stat(filepath.Join(d.cache, "daemon.lock")); err != nil {
+			t.Fatalf("the killed daemon left no file of its lock: %v", err)
+		}
+	})
 	d2 := besideOn(t, d)
 	d2.start()
 	d2.stop()

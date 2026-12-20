@@ -24,7 +24,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func waitForWithin(t *testing.T, what string, within time.Duration, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(within)
+	deadline := fast.Now().Add(onFast(within))
 	told := false
 	for !cond() {
 
@@ -32,10 +32,10 @@ func waitForWithin(t *testing.T, what string, within time.Duration, cond func() 
 			t.Logf("waits for %s", what)
 			told = true
 		}
-		if time.Now().After(deadline) {
+		if fast.Now().After(deadline) {
 			t.Fatalf("%s: not within %v", what, within)
 		}
-		time.Sleep(pollStep)
+		fast.Sleep(onFast(pollStep))
 	}
 }
 

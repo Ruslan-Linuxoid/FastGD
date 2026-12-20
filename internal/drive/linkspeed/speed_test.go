@@ -3,10 +3,12 @@ package linkspeed
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv/pipehttp"
 )
 
 func TestAmountScale(t *testing.T) {
@@ -60,29 +62,30 @@ func TestLatencyFollowsTheSamples(t *testing.T) {
 }
 
 func TestTraceMeasuresTheWaitForTheAnswer(t *testing.T) {
-	const wait = 200 * time.Millisecond
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(wait)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer srv.Close()
-	var m Meter
-	req, err := http.NewRequestWithContext(m.Trace(context.Background()), http.MethodPost, srv.URL,
-		strings.NewReader("small body"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if got := m.Latency(); got < wait || got > wait+150*time.Millisecond {
-		t.Fatalf("a server that answers after %v measures %v", wait, got)
-	}
-	if r := m.BytesPerSecond(); r != 0 {
-		t.Fatalf("the trace measured a speed of %.0f B/s", r)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const wait = 200 * time.Millisecond
+		client := pipehttp.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(wait)
+			_, _ = w.Write([]byte("ok"))
+		}))
+		var m Meter
+		req, err := http.NewRequestWithContext(m.Trace(context.Background()), http.MethodPost, "http://pipe/",
+			strings.NewReader("small body"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if got := m.Latency(); got != wait {
+			t.Fatalf("a server that answers after %v measures %v", wait, got)
+		}
+		if r := m.BytesPerSecond(); r != 0 {
+			t.Fatalf("the trace measured a speed of %.0f B/s", r)
+		}
+	})
 }
 
 func TestMeterCountsDownloadsThatShareTheLink(t *testing.T) {

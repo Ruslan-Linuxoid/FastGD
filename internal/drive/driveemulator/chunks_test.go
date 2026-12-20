@@ -42,3 +42,25 @@ func TestEmulatorTurnsAwayChunksDriveTurnsAway(t *testing.T) {
 		t.Fatalf("the session holds %d bytes, want the one chunk that was taken", got)
 	}
 }
+
+func TestCutChunkKeepsWholeUnitsOf256KiB(t *testing.T) {
+	t.Parallel()
+	e := New()
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+	const size = 1 << 20
+	addr := openSession(t, srv, size)
+	e.Sessions.CutUploads(1, 300<<10)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, addr, bytes.NewReader(make([]byte, 768<<10)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", 768<<10-1, size))
+	if resp, err := srv.Client().Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatalf("the cut chunk got %d, want a broken connection", resp.StatusCode)
+	}
+	if got := e.SessionBytes(); got != 256<<10 {
+		t.Fatalf("after a cut at 300 KiB the session holds %d bytes, want 256 KiB", got)
+	}
+}

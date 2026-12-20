@@ -1,3 +1,5 @@
+//go:build testhooks
+
 package contentcache
 
 import (
@@ -42,7 +44,7 @@ func TestDirtyOverWaitsForTheCountUnderWay(t *testing.T) {
 	rec := &gatedRecords{memRecords: newMemRecords(stored.Item{Ino: 2, ID: id, Dirty: true})}
 	c, err := New(Options{Queue: actionqueue.New(),
 		Dir: filepath.Join(t.TempDir(), "content"), Records: rec, Size: 1 << 20,
-		Log: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+		Log: slog.New(slog.DiscardHandler), Clock: clock.NewFake(time.Unix(0, 0)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,14 +64,24 @@ func TestDirtyOverWaitsForTheCountUnderWay(t *testing.T) {
 
 	go c.ev.refresh(false)
 	<-entered
-	release := time.AfterFunc(100*time.Millisecond, func() {
+	waits := make(chan struct{})
+	c.room.OnRefreshWaits(func() { close(waits) })
+	release := func() {
 		rec.mu.Lock()
 		rec.gate = nil
 		rec.mu.Unlock()
 		close(gate)
-	})
-	defer release.Stop()
-	if over := c.DirtyOver(); over <= 0 {
-		t.Fatalf("2 MiB of dirty files are %d bytes over a limit of 1 MiB", over)
+	}
+	over := make(chan int64, 1)
+	go func() { over <- c.DirtyOver() }()
+	select {
+	case got := <-over:
+		release()
+		t.Fatalf("the look at the dirty files past the limit took %d bytes before the count under way", got)
+	case <-waits:
+	}
+	release()
+	if got := <-over; got <= 0 {
+		t.Fatalf("2 MiB of dirty files are %d bytes over a limit of 1 MiB", got)
 	}
 }

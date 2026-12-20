@@ -68,14 +68,14 @@ func (s *Store) GetState(key statekeys.Key) (string, bool, error) {
 }
 
 func (s *Store) SetState(key statekeys.Key, value string) error {
-	if err := putState(s.w, key, value); err != nil {
+	if err := putState(conn{DB: s.w.DB}, key, value); err != nil {
 		return fmt.Errorf("set state %s: %w", key, err)
 	}
 	return nil
 }
 
 func (s *Store) DeleteState(key statekeys.Key) error {
-	return exec(s.w, "delete state "+key.String(), `DELETE FROM state WHERE key = ?`, key)
+	return exec(conn{DB: s.w.DB}, "delete state "+key.String(), `DELETE FROM state WHERE key = ?`, key)
 }
 
 func (tx txn) SetState(key statekeys.Key, value string) error {

@@ -19,7 +19,7 @@ func OpenReadOnly(path string) (*ReadOnly, error) {
 		return nil, err
 	}
 	var v int
-	if err := (conn{db}).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+	if err := (conn{DB: db}).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -27,7 +27,7 @@ func OpenReadOnly(path string) (*ReadOnly, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s has schema %d, this build reads %d", path, v, schema.Version)
 	}
-	return &ReadOnly{s: &Store{r: conn{db}}}, nil
+	return &ReadOnly{s: &Store{r: conn{DB: db}}}, nil
 }
 
 func (ro *ReadOnly) Close() error { return ro.s.r.Close() }

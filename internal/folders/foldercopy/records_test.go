@@ -1,10 +1,7 @@
 package foldercopy
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -39,12 +36,8 @@ func TestAFolderOfNoMountIsTakenAsSealed(t *testing.T) {
 
 func TestAnOldRecordOfASealedFolderTakesNoContentOnItsWays(t *testing.T) {
 	t.Parallel()
-	mount := t.TempDir()
-	if err := os.WriteFile(filepath.Join(mount, "a.txt"), []byte("open"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sum := md5.Sum([]byte("open"))
-	open := hex.EncodeToString(sum[:])
+	mount := "/home/you/fastgd/you"
+	open := md5A
 	list := folderlist.Open(t.TempDir(), mount, false, slog.New(slog.DiscardHandler))
 	row := folderlist.Row{Mode: folderlist.Mirror, Folder: "vault", Target: "/srv/place"}
 	if err := list.Append(row); err != nil {
@@ -54,7 +47,7 @@ func TestAnOldRecordOfASealedFolderTakesNoContentOnItsWays(t *testing.T) {
 		t.Fatal(err)
 	}
 	folders := sealsOf{by: "vault"}
-	c := New(list, sumsAt{sum: open}, nil, nil)
+	c := New(list, sumsAt{sum: open, inMount: map[string]string{filepath.Join(mount, "a.txt"): open}}, nil, nil)
 	c.Mounted(folders)
 	p, ok := c.newPass(t.Context(), folders, row)
 	if !ok {

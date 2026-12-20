@@ -195,7 +195,18 @@ func (s *Store) Knows(id string) (bool, error) {
 }
 
 func (s *Store) ByIno(ino stored.Ino) (stored.Item, error) {
-	return queryItem(s, `SELECT `+itemCols+` FROM items WHERE ino = ?`, ino)
+	if it, ok := s.Listed.Item(ino); ok {
+		if err := s.hook(stepRead, it); err != nil {
+			return stored.Item{}, err
+		}
+		return it, nil
+	}
+	at, keeps := s.Listed.Now()
+	it, err := queryItem(s, `SELECT `+itemCols+` FROM items WHERE ino = ?`, ino)
+	if err == nil && keeps {
+		s.Listed.KeepOne(at, it)
+	}
+	return it, err
 }
 
 func (s *Store) ByID(id string) (stored.Item, error) {

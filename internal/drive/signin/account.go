@@ -21,14 +21,15 @@ type SignedIn struct {
 	EmailErr         error
 }
 
-func SignIn(ctx context.Context, clientID, token, listen string, prompts io.Writer) (SignedIn, error) {
+func SignIn(ctx context.Context, clientID, token, listen string, prompts io.Writer, open func(string),
+) (SignedIn, error) {
 	cfg, err := Client(clientID)
 	if err != nil {
 		return SignedIn{}, err
 	}
 	link := drivelink.New(drivelink.Options{})
 	hc := link.Client()
-	t, err := Login(ctx, cfg, listen, prompts, hc)
+	t, err := Login(ctx, cfg, listen, prompts, open, hc)
 	if err != nil {
 		return SignedIn{}, err
 	}

@@ -1,5 +1,11 @@
 package foldercopy
 
+import (
+	"cmp"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/drive/drivekinds"
+)
+
 func decideMirror(it item) action {
 	d, l := it.d, it.l
 	if d != nil && d.Dir || l != nil && l.Dir || it.rec.Dir {
@@ -29,12 +35,19 @@ func mirrorInDrive(it item) action {
 
 func mirrorAtPlace(it item) action {
 	want := it.rec.md5Of()
-	if !it.agreed || !it.left(want) {
+	if !it.agreed {
 		return action{do: toDrive, dest: it.l.Rel, sum: true}
 	}
 	if want == "" {
 
+		link := drivekinds.IsLinkName(it.l.Rel) && it.rec.untouched(*it.l)
+		if !it.rec.same(*it.l) && !link {
+			return action{do: toDrive, dest: it.l.Rel, sum: true}
+		}
 		return action{do: keep}
+	}
+	if !it.left(want) {
+		return action{do: toDrive, dest: it.l.Rel, sum: true}
 	}
 	if !it.rec.takenOff(*it.l, func() string { return want }, it.file.md5) {
 		return action{do: toDrive, dest: it.l.Rel, sum: true}
@@ -71,7 +84,8 @@ func mirrorBoth(it item) action {
 
 func mirrorNew(it item) (driveNew, localNew bool) {
 	driveNew = it.driveChanged()
-	localNew = it.d.MD5 != "" && (!it.agreed || !it.left(it.d.MD5))
+	want := cmp.Or(it.d.MD5, it.rec.md5Of())
+	localNew = want != "" && (!it.agreed || !it.left(want))
 	return driveNew, localNew
 }
 

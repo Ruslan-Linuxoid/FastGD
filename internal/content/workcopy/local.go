@@ -118,11 +118,27 @@ func (m *Copies) DropBase(ino stored.Ino) error {
 
 func (m *Copies) DropBaseIn(ino stored.Ino, record func() error) error {
 	w := m.working(ino)
-	w.pages.Lock()
+	if !w.pages.TryLock() {
+		if m.dropping != nil {
+			m.dropping()
+		}
+		w.pages.Lock()
+	}
 	defer w.pages.Unlock()
 	if err := record(); err != nil {
 		return err
 	}
 	w.base, w.tail = 0, false
 	return nil
+}
+
+func (m *Copies) working(ino stored.Ino) *working {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w := m.copies[ino]
+	if w == nil {
+		w = &working{}
+		m.copies[ino] = w
+	}
+	return w
 }

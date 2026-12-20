@@ -24,7 +24,8 @@ func unnamedItems(tx txn) (all []unnamed, links []stored.Item, err error) {
 
 	rows, err := tx.Query(`SELECT `+itemCols+` FROM items
 		WHERE shown_as = '' AND `+shown+` AND parent != ''
-		AND (kind != ?1 OR EXISTS (SELECT 1 FROM items t WHERE t.id = items.target AND t.trashed = 0 AND t.kind != ?1))
+		AND (kind != CAST(?1 AS INTEGER) OR EXISTS (SELECT 1 FROM items t
+			WHERE t.id = items.target AND t.trashed = 0 AND t.kind != CAST(?1 AS INTEGER)))
 		`, drivekinds.KindShortcut)
 	if err != nil {
 		return nil, nil, fmt.Errorf("name the shown: %w", err)
@@ -110,7 +111,8 @@ func (n *namer) giveNumbered() error {
 }
 
 func (n *namer) take(u unnamed, name string) (bool, error) {
-	holder, held, err := scanItem(n.tx.QueryRow(`SELECT `+itemCols+` FROM items WHERE parent = ? AND shown_as = ?`,
+	holder, held, err := scanItem(n.tx.QueryRow(`SELECT `+itemCols+`
+		FROM items WHERE parent = ? AND shown_as = CAST(? AS TEXT)`,
 		u.parent, name))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("name the shown: %w", err)

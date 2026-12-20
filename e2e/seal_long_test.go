@@ -31,7 +31,7 @@ func TestALongSealEndsWhileTheListAnswers(t *testing.T) {
 		}
 		sealed <- out
 	}()
-	time.Sleep(2 * time.Second)
+	d.waitLog("the daemon waits at the step")
 	listed := time.Now()
 	if out := d.mustMount("list"); !strings.Contains(out, place) {
 		t.Fatalf("mount list during the seal shows %q", out)

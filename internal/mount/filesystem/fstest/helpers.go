@@ -106,20 +106,6 @@ func Md5Of(b []byte) string {
 
 func FmtInode(ino uint64, content bool) string { return fmt.Sprintf("%d content=%v", ino, content) }
 
-func Within(t *testing.T, what string, fn func()) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		fn()
-	}()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("%s waits for a lock", what)
-	}
-}
-
 func OpenFile(t *testing.T, env *testenv.Env, path string) uint64 {
 	t.Helper()
 	fh, err := env.FS.Files.Open(context.Background(), env.MustResolve(path).Ino, syscall.O_RDONLY)

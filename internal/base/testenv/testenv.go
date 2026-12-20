@@ -73,7 +73,7 @@ func New(tb testing.TB, opts ...driveemulator.Option) *Env {
 	conns := new(dialed)
 	tb.Cleanup(func() {
 		srv.Close()
-		conns.end(tb)
+		conns.end()
 	})
 	return newEnv(tb, front, clk, srv, srv.URL, conns.client())
 }

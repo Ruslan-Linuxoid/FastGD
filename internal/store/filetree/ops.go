@@ -93,7 +93,7 @@ func (o Ops) Forget(ino stored.Ino) (string, bool, error) {
 }
 
 func (o Ops) ForgetEmpty(ino stored.Ino) (bool, error) {
-	res, err := o.tx.Exec(`DELETE FROM items WHERE ino = ? AND kind = ? AND r_exists = 0
+	res, err := o.tx.Exec(`DELETE FROM items WHERE ino = ? AND kind = CAST(? AS INTEGER) AND r_exists = 0
 		AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent = items.id)`, ino, drivekinds.KindDir)
 	if err != nil {
 		return false, err

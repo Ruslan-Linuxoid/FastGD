@@ -64,21 +64,12 @@ func (f *transfer) slippedIn(ctx context.Context, id, after, head string) (strin
 
 func (f *transfer) restoreRev(ctx context.Context, up editstate.Upload, rev string) (string, error) {
 	id := up.Item.ID
-	tmp, err := os.CreateTemp(f.cache.Dir(), contentcache.HeldPrefix+"theirs-")
+	tmp, size, err := f.fetchRev(ctx, id, rev)
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	var size int64
-	err = f.drive.StreamRevision(ctx, id, rev, 0, math.MaxInt64, func(b []byte) error {
-		n, werr := tmp.Write(b)
-		size += int64(n)
-		return werr
-	})
-	if err != nil {
-		return "", err
-	}
 	sealed, open, ok := sealedOpenSize(tmp, size)
 	if !ok {
 		f.log.Warn("a version from elsewhere written over by an upload does not go back to Drive: its seal is cut",
@@ -95,6 +86,25 @@ func (f *transfer) restoreRev(ctx context.Context, up editstate.Upload, rev stri
 		return "", err
 	}
 	return sent.HeadRevision, nil
+}
+
+func (f *transfer) fetchRev(ctx context.Context, id, rev string) (*os.File, int64, error) {
+	tmp, err := os.CreateTemp(f.cache.Dir(), contentcache.HeldPrefix+"theirs-")
+	if err != nil {
+		return nil, 0, err
+	}
+	var size int64
+	err = f.drive.StreamRevision(ctx, id, rev, 0, math.MaxInt64, func(b []byte) error {
+		n, werr := tmp.Write(b)
+		size += int64(n)
+		return werr
+	})
+	if err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return nil, 0, err
+	}
+	return tmp, size, nil
 }
 
 const (

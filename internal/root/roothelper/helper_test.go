@@ -34,6 +34,8 @@ type allowAll struct{}
 
 func (allowAll) Allows(string, ...folderlist.Mode) error { return nil }
 
+func (th *testHelper) bind(source, target string) error { return th.bindWith(source, target, false) }
+
 func newTestHelper(t *testing.T) *testHelper {
 	t.Helper()
 
@@ -249,12 +251,14 @@ func TestTheHelperBindsToThePlaceItChecked(t *testing.T) {
 func TestTheHelperBindsOnlyFromAMountFolder(t *testing.T) {
 	t.Parallel()
 	th := newTestHelper(t)
-	other := filepath.Join(th.mountIn, "other")
+	other := filepath.Join(th.outside, "other")
 	if err := os.Mkdir(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	th.ours[other] = true
-	if err := th.bind(other, filepath.Join(th.outside, "place")); err == nil || len(th.mounted) != 0 {
-		t.Fatalf("a folder that is no mount folder was bound: %v, %q", err, th.mounted)
+	for _, source := range []string{th.mountIn, other} {
+		th.ours[source] = true
+		if err := th.bind(source, filepath.Join(th.outside, "place")); err == nil || len(th.mounted) != 0 {
+			t.Fatalf("%s, no mount folder, was bound: %v, %q", source, err, th.mounted)
+		}
 	}
 }

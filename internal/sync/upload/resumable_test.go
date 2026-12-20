@@ -83,7 +83,8 @@ func TestCutChunkGoesOnFromWhatDriveHas(t *testing.T) {
 		s.emu.Sessions.CutUploads(1, 300<<10)
 		s.uploadAll()
 		u := s.uploadsSeen()
-		if u.sessions != 1 || u.status == 0 || !slices.Contains(u.chunks, 300<<10) {
+
+		if u.sessions != 1 || u.status == 0 || !slices.Contains(u.chunks, 256<<10) {
 			t.Fatalf("after a cut at 300 KiB the upload went as %+v", u)
 		}
 

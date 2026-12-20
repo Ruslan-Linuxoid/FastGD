@@ -1,10 +1,7 @@
 package foldercopy
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,12 +12,8 @@ import (
 
 func TestAFileOfARecordOfNoMD5IsToldByTheFileOfTheMount(t *testing.T) {
 	t.Parallel()
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("link"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sum := md5.Sum([]byte("link"))
-	inMount := hex.EncodeToString(sum[:])
+	src := "/home/you/fastgd/you/My Drive/Docs"
+	inMount := md5A
 	e := roothelper.LocalEntry{Rel: "a.txt", Size: 4, Mtime: 1, Ctime: 2, Ino: 3}
 	for _, mode := range []folderlist.Mode{folderlist.Download, folderlist.Backup, folderlist.Mirror} {
 		dir, row := t.TempDir(), folderlist.Row{Mode: mode, Target: "/srv/place"}
@@ -30,7 +23,8 @@ func TestAFileOfARecordOfNoMD5IsToldByTheFileOfTheMount(t *testing.T) {
 		}
 		list := folderlist.Open(dir, "", false, slog.New(slog.DiscardHandler))
 		for at, want := range map[string]bool{inMount: true, md5B: false} {
-			holds, err := New(list, sumsAt{sum: at}, nil, nil).Holds(row, src)
+			steps := sumsAt{sum: at, inMount: map[string]string{filepath.Join(src, "a.txt"): inMount}}
+			holds, err := New(list, steps, nil, nil).Holds(row, src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -41,32 +35,16 @@ func TestAFileOfARecordOfNoMD5IsToldByTheFileOfTheMount(t *testing.T) {
 	}
 }
 
-func TestTheFileOfTheMountTellsAllOfItsContent(t *testing.T) {
-	t.Parallel()
-	content := make([]byte, roothelper.CompareUpTo+1)
-	path := filepath.Join(t.TempDir(), "big")
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sum := md5.Sum(content)
-	if got, err := fileSum(path); err != nil || got != hex.EncodeToString(sum[:]) {
-		t.Errorf("the file of the mount sums to %q, %v; want the md5 of all of it", got, err)
-	}
-}
-
 func TestAChangedFileOfNoMD5IsNotReadThroughTheMount(t *testing.T) {
 	t.Parallel()
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("link"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	src := "/home/you/fastgd/you/My Drive/Docs"
 	dir, row := t.TempDir(), folderlist.Row{Mode: folderlist.Mirror, Target: "/srv/place"}
 	left := roothelper.LocalEntry{Rel: "a.txt", Size: 4, Mtime: 1, Ctime: 2, Ino: 3}
 	if err := saveKept(dir, row, map[string]kept{"a.txt": {seen: seenOf(left)}}); err != nil {
 		t.Fatal(err)
 	}
-	holds, err := New(folderlist.Open(dir, "", false, slog.New(slog.DiscardHandler)), sumsAt{sum: md5A}, nil, nil).
-		Holds(row, src)
+	steps := sumsAt{sum: md5A, inMount: map[string]string{filepath.Join(src, "a.txt"): md5A}}
+	holds, err := New(folderlist.Open(dir, "", false, slog.New(slog.DiscardHandler)), steps, nil, nil).Holds(row, src)
 	if err != nil {
 		t.Fatal(err)
 	}

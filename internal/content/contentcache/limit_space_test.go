@@ -1,7 +1,6 @@
 package contentcache
 
 import (
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,46 +84,7 @@ func TestWhatACrashLeftIsReclaimedTwoMinutesAfterAStart(t *testing.T) {
 	})
 }
 
-func (s *stand) roomy() {
-	s.tune = func(o *Options) {
-		o.Size = 100 * gib
-		o.Disk = diskFunc(func() (int64, error) { return 10_000 * gib, nil })
-	}
-	s.start()
-}
-
-func TestATenthOfTheFilesOfDriveBoundsTheLimit(t *testing.T) {
-	onStand(t, func(t *testing.T, s *stand) {
-		s.roomy()
-		if got := s.cache.Room().Limit(); got != 100*gib {
-			t.Fatalf("before Drive tells what it holds the limit is %d, want cache_size", got)
-		}
-		s.cache.SetDriveFiles(50 * gib)
-		if got := s.cache.Room().Limit(); got != 5*gib {
-			t.Fatalf("with 50 GiB of files in Drive the limit is %d, want 5 GiB", got)
-		}
-		logged := s.log.with("the cache limit changed")
-		if len(logged) == 0 || !strings.Contains(logged[len(logged)-1], "by=drive") {
-			t.Fatalf("the log does not tell that Drive set the limit: %q", logged)
-		}
-		s.cache.SetDriveFiles(200 * gib)
-		if got := s.cache.Room().Limit(); got != 20*gib {
-			t.Fatalf("with 200 GiB of files in Drive the limit is %d, want 20 GiB", got)
-		}
-	})
-}
-
-func TestASmallDriveLeavesTheCacheOneGiB(t *testing.T) {
-	onStand(t, func(t *testing.T, s *stand) {
-		s.roomy()
-		s.cache.SetDriveFiles(5 * gib)
-		if got := s.cache.Room().Limit(); got != gib {
-			t.Fatalf("with 5 GiB of files in Drive the limit is %d, want 1 GiB", got)
-		}
-	})
-}
-
-func TestWithoutAnAnswerOfDriveTheDiskBoundsTheLimit(t *testing.T) {
+func TestTheDiskBoundsTheLimit(t *testing.T) {
 	onStand(t, func(t *testing.T, s *stand) {
 		s.tune = func(o *Options) {
 			o.Size = 100 * gib

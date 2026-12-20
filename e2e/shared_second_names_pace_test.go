@@ -43,14 +43,14 @@ func writeFiles(t *testing.T, dir string, folders bool) func() int {
 	wrote := make(chan int, 1)
 	go func() {
 		n := 0
-		tick := time.NewTicker(100 * time.Millisecond)
+		tick := fast.NewTicker(onFast(100 * time.Millisecond))
 		defer tick.Stop()
 		for {
 			select {
 			case <-stop:
 				wrote <- n
 				return
-			case <-tick.C:
+			case <-tick.C():
 			}
 			in := dir
 			if folders {
@@ -111,6 +111,8 @@ func paceWhileWritten(t *testing.T, folders bool) {
 	p99 := took[len(took)*99/100]
 	t.Logf("%d stats, p50 %v, p99 %v, max %v; the walk of %d names %v, the read of %d cached %v; %d files written",
 		len(took), took[len(took)/2], p99, took[len(took)-1], len(names), walk, warmNames, reading, n)
+
+	t.Logf("%s 1 %d p50-ns %d p99-ns %d max-ns", t.Name(), took[len(took)/2], p99, took[len(took)-1])
 	if n < 10 {
 		t.Fatalf("only %d files were written meanwhile", n)
 	}
@@ -126,7 +128,7 @@ func paceWhileWritten(t *testing.T, folders bool) {
 func statsFor(t *testing.T, d *daemon, names []string, within time.Duration) []time.Duration {
 	t.Helper()
 	var took []time.Duration
-	for end := time.Now().Add(within); time.Now().Before(end); {
+	for end := fast.Now().Add(onFast(within)); fast.Now().Before(end); {
 		at := time.Now()
 		if _, err := os.Stat(d.path("/Shared with me/" + names[len(took)%len(names)])); err != nil {
 			t.Fatal(err)

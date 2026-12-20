@@ -20,6 +20,8 @@ type StepTaker interface {
 
 	Sum(root, source, rel string) (string, error)
 
+	SumOf(source string) (string, error)
+
 	Put(step roothelper.PutStep) (to, sum string, err error)
 }
 

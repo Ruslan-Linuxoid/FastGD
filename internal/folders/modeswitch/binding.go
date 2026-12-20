@@ -1,6 +1,9 @@
 package modeswitch
 
 import (
+	"path/filepath"
+	"sync"
+
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 )
 
@@ -19,10 +22,13 @@ type Binding struct {
 
 	helper Binder
 	mounts Mounts
+	mu     sync.Mutex
+
+	roots map[string]string
 }
 
 func NewBinding(l *folderlist.List, helper Binder, mounts Mounts) *Binding {
-	return &Binding{l: l, helper: helper, mounts: mounts}
+	return &Binding{l: l, helper: helper, mounts: mounts, roots: map[string]string{}}
 }
 
 func (b *Binding) Ready() bool { return b.helper != nil }
@@ -38,17 +44,40 @@ func (b *Binding) New(f folderlist.Folder, row folderlist.Row) error {
 }
 
 func (b *Binding) At(source string, row folderlist.Row) error {
+	bind := b.helper.Bind
 	if row.Over {
-		return b.helper.BindOver(source, row.Target)
+		bind = b.helper.BindOver
 	}
-	return b.helper.Bind(source, row.Target)
+	if err := bind(source, row.Target); err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(b.l.MountPoint(), source)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err == nil {
+		b.roots[row.Target] = filepath.Join("/", rel)
+	}
+	return nil
+}
+
+func (b *Binding) BoundFrom(target string) (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	root, ok := b.roots[target]
+	return root, ok
 }
 
 func (b *Binding) Unbind(target string) error {
 	if b.helper == nil || !b.mounts.IsOurs(target) {
 		return nil
 	}
-	return b.helper.Unbind(target)
+	if err := b.helper.Unbind(target); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.roots, target)
+	return nil
 }
 
 func (b *Binding) Close() {

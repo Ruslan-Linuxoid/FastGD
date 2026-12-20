@@ -5,6 +5,8 @@ package fstest
 import (
 	"context"
 	"database/sql"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/store/readcache"
 )
 
 func ExecSQL(path, q string) error {
@@ -19,6 +21,7 @@ func ExecSQL(path, q string) error {
 		}
 	}
 	_, err = db.ExecContext(context.Background(), q)
+	readcache.Forget(path)
 	return err
 }
 

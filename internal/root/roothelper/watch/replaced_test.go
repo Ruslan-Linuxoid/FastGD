@@ -20,28 +20,28 @@ func TestAFolderMadeInAPlaceReplacedIsNotLookedForInTheOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	w.set(s.host, []Root{{Root: s.place, Source: source}})
-	ws.next(t, "the change of the place as its watch is set")
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}))
+	ws.next(t)
 	before := s.place + ".before"
 	if err := os.Rename(s.place, before); err != nil {
 		t.Fatal(err)
 	}
 	s.put(t, map[string]string{"sub/b.txt": "b"})
-	ws.next(t, "the folder of the place moved away")
+	ws.next(t)
 	if err := os.Mkdir(filepath.Join(before, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	refused := false
-	for _, ev := range ws.told() {
+	for _, ev := range ws.told(t) {
 		refused = refused || ev.Root == s.place && strings.Contains(ev.Error, "another folder")
 	}
 	if !refused {
 		t.Fatal("a folder made in the place watched is looked for in the folder put in its place")
 	}
 	s.put(t, map[string]string{"sub/c.txt": "c"})
-	if got := ws.told(); len(got) != 0 {
+	if got := ws.told(t); len(got) != 0 {
 		t.Fatalf("a write in the folder put in place of the place is told of: %+v", got)
 	}
 }

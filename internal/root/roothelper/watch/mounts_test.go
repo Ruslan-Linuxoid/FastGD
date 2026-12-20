@@ -31,25 +31,25 @@ func TestAPlaceIsWatchedAgainWhenTheMountsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	w.set(s.host, []Root{{Root: s.place, Source: source}})
-	ws.next(t, "the change of the place as its watch is set")
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}))
+	ws.next(t)
 	if err := os.Rename(s.place, s.place+".before"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(s.place, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ws.next(t, "the folder of the place moved away")
+	ws.next(t)
 	if _, err := unix.Write(pipe[1], []byte{1}); err != nil {
 		t.Fatal(err)
 	}
-	if ev := ws.next(t, "the change of the place watched again"); ev.Root != s.place || ev.Error != "" {
+	if ev := ws.next(t); ev.Root != s.place || ev.Error != "" {
 		t.Fatalf("the change of the mounts told %+v", ev)
 	}
 	ws.put(t, map[string]string{"b.txt": "b"})
-	if ev := ws.next(t, "a write in the folder there now"); ev.Root != s.place || ev.Error != "" {
+	if ev := ws.next(t); ev.Root != s.place || ev.Error != "" {
 		t.Fatalf("the watch told %+v", ev)
 	}
 }
@@ -80,11 +80,11 @@ func TestAPathThatDoesNotAnswerHoldsNoOtherPlaceNorTheEnd(t *testing.T) {
 	w.mu.Lock()
 	w.within = time.Hour
 	w.mu.Unlock()
-	ws := watchStand{stand: s, events: make(chan Event, 64)}
+	ws := newWatchStand(s, 64)
 	go ws.decode(ours)
 	source := source
-	w.set(s.host, []Root{{Root: s.place, Source: source}, {Root: inner, Source: source}})
-	ws.told()
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}, Root{Root: inner, Source: source}))
+	ws.told(t)
 	if _, err := unix.Write(pipe[1], []byte{1}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +92,7 @@ func TestAPathThatDoesNotAnswerHoldsNoOtherPlaceNorTheEnd(t *testing.T) {
 	ws.put(t, map[string]string{"inner/b.txt": "b"})
 
 	for told := false; !told; {
-		select {
-		case ev := <-ws.events:
-			told = ev.Root == inner
-		case <-time.After(5 * time.Second):
-			t.Fatal("with the path of a place not answering, a write in another is not told of")
-		}
+		told = ws.next(t).Root == inner
 	}
 
 	stop()
@@ -129,10 +124,10 @@ func TestAPlaceBoundAfterTheLookKeepsItsWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	w.set(s.host, []Root{{Root: s.place, Source: source}})
-	ws.told()
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}))
+	ws.told(t)
 	w.mu.Lock()
 	r, wd := w.roots[s.place].r, w.rootWatch(s.place)
 	w.mu.Unlock()
@@ -168,10 +163,10 @@ func TestAHungPathIsLookedAtOnceOverTheChangesOfTheMounts(t *testing.T) {
 	w.mu.Lock()
 	w.log, w.within = slog.New(slog.NewTextHandler(log, nil)), testLookFor
 	w.mu.Unlock()
-	ws := watchStand{stand: s, events: make(chan Event, 16)}
+	ws := newWatchStand(s, 16)
 	go ws.decode(ours)
-	w.set(s.host, []Root{{Root: s.place, Source: source}})
-	ws.told()
+	w.set(s.host, s.roots(Root{Root: s.place, Source: source}))
+	ws.told(t)
 	change := func() {
 		if _, err := unix.Write(pipe[1], []byte{1}); err != nil {
 			t.Fatal(err)

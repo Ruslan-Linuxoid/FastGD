@@ -14,90 +14,43 @@ import (
 
 const gib = int64(1) << 30
 
-func roomyCache(t *testing.T) *testenv.Env {
+func cacheOn(t *testing.T, size, free int64) *testenv.Env {
 	t.Helper()
 	env := testenv.New(t)
-	env.CacheSize = 100 * gib
+	env.CacheSize = size
 	env.Tune = func(o *filesystem.Options) {
-		o.Room.Disk = fstest.DiskFunc(func() (int64, error) { return 10_000 * gib, nil })
+		o.Room.Disk = fstest.DiskFunc(func() (int64, error) { return free, nil })
 	}
 	env.Start()
-	return env
-}
-
-func refreshQuota(t *testing.T, env *testenv.Env) {
-	t.Helper()
+	env.Emu.Items.SetFilesUsage(8*gib, 0)
 	if err := env.FS.RefreshQuota(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	return env
 }
 
-func TestTheFilesOfDriveBoundTheCacheLimit(t *testing.T) {
+func TestASmallDriveLeavesTheLimitToTheDisk(t *testing.T) {
 	t.Parallel()
-	env := roomyCache(t)
-	if got := env.FS.CacheLimit(); got != 100*gib {
-		t.Fatalf("before Drive tells what it holds the limit is %d, want cache_size", got)
-	}
-
-	env.Emu.Items.SetFilesUsage(60*gib, 10*gib)
-	env.Emu.SetQuota(0, 30*gib)
-	refreshQuota(t, env)
-	if got := env.FS.CacheLimit(); got != 5*gib {
-		t.Fatalf("with 50 GiB of files in Drive the limit is %d, want 5 GiB", got)
+	env := cacheOn(t, 100*gib, 100*gib)
+	if got, want := env.FS.CacheLimit(), 20*gib; got < want || got > want+gib/10 {
+		t.Fatalf("with 8 GiB of files in Drive and 100 GiB free the limit is %d, want a fifth of the disk", got)
 	}
 	logged := env.Logs("the cache limit changed")
-	if len(logged) == 0 || !strings.Contains(logged[len(logged)-1], "by=drive") {
-		t.Fatalf("the log does not tell that Drive set the limit: %q", logged)
+	if len(logged) == 0 || !strings.Contains(logged[len(logged)-1], "by=disk") {
+		t.Fatalf("the log does not tell that the disk set the limit: %q", logged)
+	}
+	if st := fstest.ReadStatus(t, env); st.CacheLimitBy != "disk" {
+		t.Fatalf("status reads the limit %d by %q, want by disk", st.CacheLimit, st.CacheLimitBy)
 	}
 }
 
-func TestTheLimitFollowsTheFilesOfDrive(t *testing.T) {
+func TestACacheSizeUnderTheDiskIsTheLimit(t *testing.T) {
 	t.Parallel()
-	env := roomyCache(t)
-	env.Emu.Items.SetFilesUsage(50*gib, 0)
-	refreshQuota(t, env)
-	env.Emu.Items.SetFilesUsage(200*gib, 0)
-	if got := env.FS.CacheLimit(); got != 5*gib {
-		t.Fatalf("before the next read of the quota the limit is %d, want 5 GiB", got)
+	env := cacheOn(t, 10*gib, 10_000*gib)
+	if got := env.FS.CacheLimit(); got != 10*gib {
+		t.Fatalf("with cache_size 10 GiB the limit is %d", got)
 	}
-	refreshQuota(t, env)
-	if got := env.FS.CacheLimit(); got != 20*gib {
-		t.Fatalf("with 200 GiB of files in Drive the limit is %d, want 20 GiB", got)
-	}
-	env.Emu.Items.SetFilesUsage(30*gib, 0)
-	refreshQuota(t, env)
-	if got := env.FS.CacheLimit(); got != 3*gib {
-		t.Fatalf("once files went from Drive the limit is %d, want 3 GiB", got)
-	}
-	env.Emu.SetOffline(true)
-	env.Restart()
-	if got := env.FS.CacheLimit(); got != 3*gib {
-		t.Fatalf("after a restart without the network the limit is %d, want 3 GiB", got)
-	}
-}
-
-func TestWhatLiesOutsideDriveLeavesTheLimit(t *testing.T) {
-	t.Parallel()
-	env := roomyCache(t)
-	env.Emu.Items.SetFilesUsage(50*gib, 0)
-	refreshQuota(t, env)
-	env.Emu.SetQuota(0, 500*gib)
-	refreshQuota(t, env)
-	if got := env.FS.CacheLimit(); got != 5*gib {
-		t.Fatalf("with 500 GiB outside Drive the limit is %d, want 5 GiB", got)
-	}
-}
-
-func TestStatusTellsTheLimitAndWhatSetIt(t *testing.T) {
-	t.Parallel()
-	env := roomyCache(t)
-	if st := fstest.ReadStatus(t, env); st.CacheLimit != 100*gib || st.CacheLimitBy != "cache_size" {
-		t.Fatalf("before Drive tells what it holds status reads the limit %d by %q", st.CacheLimit, st.CacheLimitBy)
-	}
-	env.Emu.Items.SetFilesUsage(5*gib, 0)
-	refreshQuota(t, env)
-	if st := fstest.ReadStatus(t, env); st.CacheLimit != gib || st.CacheLimitBy != "drive" {
-		t.Fatalf("with 5 GiB of files in Drive status reads the limit %d by %q, want 1 GiB by drive", st.CacheLimit,
-			st.CacheLimitBy)
+	if st := fstest.ReadStatus(t, env); st.CacheLimit != 10*gib || st.CacheLimitBy != "cache_size" {
+		t.Fatalf("status reads the limit %d by %q, want 10 GiB by cache_size", st.CacheLimit, st.CacheLimitBy)
 	}
 }

@@ -5,9 +5,10 @@ package localedits
 import (
 	"bytes"
 	"context"
+	"sync"
 	"testing"
-	"time"
 
+	"github.com/Ruslan-Linuxoid/FastGD/internal/content/localedits/editstate"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/store/stored"
 )
 
@@ -41,9 +42,16 @@ func truncateWhileItsStateIsForgotten(t *testing.T, k kept, it stored.Item) {
 
 	found := k.Keeper.State(it)
 	found.Mu.Lock()
+	waits := make(chan struct{})
+	var once sync.Once
+	k.Keeper.OnFound(func(st *editstate.State) {
+		if st == found {
+			once.Do(func() { close(waits) })
+		}
+	})
 	done := make(chan error, 1)
 	go func() { done <- k.Changes.Truncate(context.Background(), it, 1000) }()
-	time.Sleep(100 * time.Millisecond)
+	<-waits
 	k.Keeper.Unlist(it.Ino)
 	found.Released = true
 	found.Mu.Unlock()

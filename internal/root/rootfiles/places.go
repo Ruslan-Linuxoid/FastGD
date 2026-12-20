@@ -7,9 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 
-	"github.com/Ruslan-Linuxoid/FastGD/internal/base/diskio"
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/durable"
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 )
 
@@ -92,12 +91,9 @@ func takeMark(mark string) (bool, error) {
 		return false, fmt.Errorf("the mark of the old list told: %w", err)
 	}
 
-	f, err := os.OpenFile(mark, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	err := durable.CreateFile(mark, nil)
 	if errors.Is(err, os.ErrExist) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return true, errors.Join(diskio.Sync(f, diskio.Background), f.Close())
+	return err == nil, err
 }

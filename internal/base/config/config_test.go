@@ -30,6 +30,7 @@ func TestParseValid(t *testing.T) {
 		TokenFile:     "/var/lib/fastgd/token.json",
 		UID:           1000,
 		GID:           1001,
+		HasOwner:      true,
 		TransferTime:  10 * time.Second,
 		PrefetchShare: 0.125,
 		FileMode:      DefaultFileMode,
@@ -112,7 +113,7 @@ func TestParseErrorsNameKeyAndReason(t *testing.T) {
 			[]string{"places", "absolute"}},
 		{"the old key of the mount", func(s string) string {
 			return strings.Replace(s, `mount_in = "/mnt"`, `mount_point = "/mnt/gdrive"`, 1)
-		}, []string{"mount_point", "replaced by mount_in", "FastGD - <the email of the account>"}},
+		}, []string{"mount_point", "replaced by mount_in", "the part of the email of the account before the @"}},
 		{"the old key beside the new", func(s string) string { return s + "mount_point = \"/mnt/gdrive\"\n" },
 			[]string{"mount_point", "replaced by mount_in"}},
 		{"negative uid", func(s string) string { return strings.Replace(s, "uid = 1000", "uid = -1", 1) }, []string{"uid",

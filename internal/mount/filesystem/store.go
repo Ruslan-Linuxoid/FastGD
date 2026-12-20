@@ -27,6 +27,13 @@ func (s store) Lookup(parent, name string) (stored.Item, error) {
 }
 
 func (s store) Child(ino uint64, name string) (dir, it stored.Item, err error) {
+	dir, it, ok, known := s.db.Listed.Under(stored.Ino(ino), name)
+	if known && dir.ID != drivekinds.SharedWithMeID {
+		if !ok {
+			return dir, it, database.ErrNotFound
+		}
+		return dir, it, nil
+	}
 	r, err := database.ReadSnapshot(s.db, "lookup")
 	if err != nil {
 		return dir, it, err

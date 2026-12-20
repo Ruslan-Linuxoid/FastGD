@@ -63,10 +63,7 @@ func Within(path, dir string) bool { return path == dir || strings.HasPrefix(pat
 
 func PlaceOf(target string) string {
 	target = filepath.Clean(target)
-	if above, err := filepath.EvalSymlinks(filepath.Dir(target)); err == nil {
-		return filepath.Join(above, filepath.Base(target))
-	}
-	return target
+	return filepath.Join(mounttable.Reached(filepath.Dir(target)), filepath.Base(target))
 }
 
 func AtPlace(target, asked string) bool {

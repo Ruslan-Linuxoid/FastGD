@@ -140,9 +140,11 @@ func TestAMirrorLeavesWhatItDoesNotTake(t *testing.T) {
 	if err := os.Lchown(filepath.Join(place, "link.txt"), testUID, testGID); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chown(filepath.Join(place, "closed"), 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	asRoot(t, "a folder of root lies at the place", func() {
+		if err := os.Chown(filepath.Join(place, "closed"), 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	writePlace(t, place, "after.txt", "after")
 	waitBackedUp(t, e, mirror, "after.txt", "after")
 	for path, want := range map[string]string{"Mirror/link.txt": "in Drive", "Mirror/closed/c.txt": "c"} {
@@ -159,7 +161,9 @@ func requireLeftAtThePlace(t *testing.T, place string) {
 	if to, err := os.Readlink(filepath.Join(place, "link.txt")); err != nil || to != "/etc/hostname" {
 		t.Fatalf("the link at the place points to %q, %v", to, err)
 	}
-	if got, err := os.ReadFile(filepath.Join(place, "closed", "c.txt")); err != nil || string(got) != "c" {
-		t.Fatalf("closed/c.txt at the place reads %q, %v", got, err)
-	}
+	asRoot(t, "the folder at the place is root's", func() {
+		if got, err := os.ReadFile(filepath.Join(place, "closed", "c.txt")); err != nil || string(got) != "c" {
+			t.Fatalf("closed/c.txt at the place reads %q, %v", got, err)
+		}
+	})
 }

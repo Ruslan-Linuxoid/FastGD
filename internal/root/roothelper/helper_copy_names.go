@@ -17,7 +17,7 @@ import (
 	"github.com/Ruslan-Linuxoid/FastGD/internal/folders/folderlist"
 )
 
-const CompareUpTo = 1 << 20
+const compareUpTo = 1 << 20
 
 func (r copyRoot) freeName(dfd int, name, md5 string, src *os.File) (kept bool, free string, err error) {
 	if r.sameContent(dfd, name, md5, src) {
@@ -50,11 +50,11 @@ func (r copyRoot) sameContent(dfd int, name, sum string, src *os.File) bool {
 		}
 		return hex.EncodeToString(h.Sum(nil)) == sum
 	}
-	ours, err := io.ReadAll(io.LimitReader(f, CompareUpTo+1))
-	if err != nil || len(ours) > CompareUpTo {
+	ours, err := io.ReadAll(io.LimitReader(f, compareUpTo+1))
+	if err != nil || len(ours) > compareUpTo {
 		return false
 	}
-	theirs, err := io.ReadAll(io.LimitReader(io.NewSectionReader(src, 0, CompareUpTo+1), CompareUpTo+1))
+	theirs, err := io.ReadAll(io.LimitReader(io.NewSectionReader(src, 0, compareUpTo+1), compareUpTo+1))
 	return err == nil && bytes.Equal(ours, theirs)
 }
 

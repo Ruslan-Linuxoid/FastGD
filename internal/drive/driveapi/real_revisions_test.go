@@ -139,10 +139,28 @@ func TestRealHeadRevisionRangeWithoutKeepForever(t *testing.T) {
 	}
 }
 
-const foreignFile = "1NS0pSh3vCU71PFilgyv3guwEwoWYaJwi"
+func foreignFile(t *testing.T, r *testenv.Real) string {
+	t.Helper()
+	q := url.Values{"q": {"not 'me' in owners and mimeType != 'application/vnd.google-apps.folder' and " +
+		"not mimeType contains 'application/vnd.google-apps.' and trashed = false"},
+		"pageSize": {"1"}, "fields": {"files(id)"}}
+	var page struct {
+		Files []struct {
+			ID string `json:"id"`
+		} `json:"files"`
+	}
+	if code, body := r.GetJSON("files", q, &page); code != http.StatusOK {
+		t.Fatalf("the search of a file of someone else answered %d: %s", code, body)
+	}
+	if len(page.Files) == 0 {
+		t.Fatal("scenario not built: no file of someone else is shared with the test account")
+	}
+	return page.Files[0].ID
+}
 
 func TestRealHeadRevisionOfAForeignFile(t *testing.T) {
 	r := testenv.RealDrive(t)
+	foreignFile := foreignFile(t, r)
 	var f struct {
 		OwnedByMe      bool   `json:"ownedByMe"`
 		HeadRevisionID string `json:"headRevisionId"`

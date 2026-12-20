@@ -138,7 +138,7 @@ func secondNames(r database.Snapshot, all []stored.Item) ([]stored.Item, error) 
 	for _, it := range all {
 		if it.Parent == drivekinds.SharedWithMeID {
 			out = append(out, it)
-			taken[r.ShownAs(it)] = true
+			taken[it.ShownAs] = true
 			continue
 		}
 		shown, err := shownElsewhere(r, it)
@@ -152,9 +152,9 @@ func secondNames(r database.Snapshot, all []stored.Item) ([]stored.Item, error) 
 	out = append(out, giveSecondNames(r, second, taken)...)
 	slices.SortFunc(out, func(a, b stored.Item) int {
 		switch {
-		case r.ShownAs(a) < r.ShownAs(b):
+		case a.ShownAs < b.ShownAs:
 			return -1
-		case r.ShownAs(a) > r.ShownAs(b):
+		case a.ShownAs > b.ShownAs:
 			return 1
 		}
 		return 0
@@ -194,7 +194,7 @@ func sharedChildren(l *List, r database.Snapshot) ([]stored.Entry, error) {
 	fresh := make([]stored.Item, 0, len(items))
 	for _, it := range items {
 		if row, ok := byID[it.ID]; ok {
-			fresh = append(fresh, r.Named(row, r.ShownAs(it)))
+			fresh = append(fresh, r.Named(row, it.ShownAs))
 		}
 	}
 	return r.Entries(fresh)
@@ -206,7 +206,7 @@ func sharedLookup(l *List, r database.Snapshot, name string) (stored.Item, error
 		return stored.Item{}, err
 	}
 	for _, it := range items {
-		if r.ShownAs(it) != name {
+		if it.ShownAs != name {
 			continue
 		}
 		row, err := database.ItemsWhere(r, `id = ?`, it.ID)

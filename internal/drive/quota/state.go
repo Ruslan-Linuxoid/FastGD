@@ -71,28 +71,25 @@ func refuseAbusive(s *database.Store, at time.Time, id string) error {
 	})
 }
 
-func keptQuota(s *database.Store) (limit, usage, files int64, filesKnown, ok bool, err error) {
+func keptQuota(s *database.Store) (limit, usage int64, ok bool, err error) {
 	v, found, err := s.GetState(statekeys.Quota)
 	if err != nil {
-		return 0, 0, 0, false, false, err
+		return 0, 0, false, err
 	}
 	if !found {
-		return 0, 0, 0, false, false, nil
+		return 0, 0, false, nil
 	}
 	parts := strings.Fields(v)
 	if len(parts) != 2 && len(parts) != 3 {
-		return 0, 0, 0, false, false, nil
+		return 0, 0, false, nil
 	}
 	n := make([]int64, len(parts))
 	for i, p := range parts {
 		var perr error
 		if n[i], perr = strconv.ParseInt(p, 10, 64); perr != nil {
 
-			return 0, 0, 0, false, false, nil
+			return 0, 0, false, nil
 		}
 	}
-	if len(n) == 2 {
-		return n[0], n[1], 0, false, true, nil
-	}
-	return n[0], n[1], n[2], true, true, nil
+	return n[0], n[1], true, nil
 }

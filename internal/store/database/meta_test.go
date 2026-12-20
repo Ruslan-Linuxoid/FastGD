@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,9 +112,16 @@ func TestPathOfHiddenItems(t *testing.T) {
 	trashedDir := dir("td", "root", "trash")
 	trashedDir.Trashed = true
 	mustPut(t, s, trashedDir, file("in", "td", "f"), file("orphan", "", "o"), file("foreign", "elsewhere", "x"))
-	for _, id := range []string{"td", "in", "orphan", "foreign"} {
-		if p, err := s.Path(id); !errors.Is(err, ErrNotShown) {
-			t.Errorf("Path(%s) = %q, %v; want ErrNotShown", id, p, err)
+
+	hides := map[string]string{
+		"td":      `"trash" (td) is in the trash`,
+		"in":      `"trash" (td) is in the trash`,
+		"orphan":  `"o" (orphan) lies in no folder`,
+		"foreign": `"x" (foreign) lies in folder elsewhere, which has no row`,
+	}
+	for id, why := range hides {
+		if p, err := s.Path(id); !errors.Is(err, ErrNotShown) || !strings.HasSuffix(err.Error(), why) {
+			t.Errorf("Path(%s) = %q, %v; want ErrNotShown ending %q", id, p, err, why)
 		}
 	}
 }

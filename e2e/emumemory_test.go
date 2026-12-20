@@ -21,7 +21,7 @@ func watchEmuMemory(t *testing.T, e *emu) func() {
 			select {
 			case <-done:
 				return
-			case <-time.After(time.Second):
+			case <-fast.After(onFast(time.Second)):
 			}
 			anon, _ := memoryOf(os.Getpid(), "RssAnon:")
 			shmem, _ := memoryOf(os.Getpid(), "RssShmem:")

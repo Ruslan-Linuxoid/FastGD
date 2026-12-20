@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,7 +24,7 @@ func requireListing(t *testing.T, d *daemon) {
 
 func requireFind(t *testing.T, d *daemon) {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "find", d.myDrive(), "-mindepth", "1").Output()
+	out, err := ownerCmd(t, "find", d.myDrive(), "-mindepth", "1").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +49,7 @@ func requireFileStat(t *testing.T, d *daemon, size int, mtime time.Time) {
 		t.Fatal(err)
 	}
 	st := fi.Sys().(*syscall.Stat_t)
-	if fi.Size() != int64(size) || fi.Mode() != 0o644 || !fi.ModTime().Equal(mtime) || st.Uid != testUID ||
+	if fi.Size() != int64(size) || fi.Mode() != 0o600 || !fi.ModTime().Equal(mtime) || st.Uid != testUID ||
 		st.Gid != testGID {
 		t.Fatalf("video.bin: size %d mode %v mtime %v uid %d gid %d", fi.Size(), fi.Mode(), fi.ModTime(), st.Uid, st.Gid)
 	}
@@ -63,7 +62,7 @@ func requireFolderStat(t *testing.T, d *daemon, photosMtime time.Time) {
 		t.Fatal(err)
 	}
 	dst := di.Sys().(*syscall.Stat_t)
-	if di.Mode() != fs.ModeDir|0o755 || !di.ModTime().Equal(photosMtime) || dst.Uid != testUID || dst.Gid != testGID {
+	if di.Mode() != fs.ModeDir|0o700 || !di.ModTime().Equal(photosMtime) || dst.Uid != testUID || dst.Gid != testGID {
 		t.Fatalf("Photos: mode %v mtime %v uid %d gid %d", di.Mode(), di.ModTime(), dst.Uid, dst.Gid)
 	}
 }

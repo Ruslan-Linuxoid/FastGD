@@ -9,9 +9,10 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/base/testenv/pipenet"
 )
 
 type fakeSync struct {
@@ -20,7 +21,7 @@ type fakeSync struct {
 	hang bool
 
 	entered chan struct{}
-	ended   *atomic.Bool
+	hold    chan struct{}
 }
 
 func (s fakeSync) SyncNow(ctx context.Context) (int, error) {
@@ -29,9 +30,8 @@ func (s fakeSync) SyncNow(ctx context.Context) (int, error) {
 			close(s.entered)
 		}
 		<-ctx.Done()
-		if s.ended != nil {
-			time.Sleep(50 * time.Millisecond)
-			s.ended.Store(true)
+		if s.hold != nil {
+			<-s.hold
 		}
 		return 0, ctx.Err()
 	}
@@ -54,13 +54,8 @@ func TestAClosedCommandCallsItsRequestOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.Close()
-	select {
-	case err := <-b.calledOff:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("the request of a closed command ended with %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the request of a closed command goes on waiting")
+	if err := <-b.calledOff; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the request of a closed command ended with %v", err)
 	}
 }
 
@@ -97,8 +92,8 @@ func TestControlSocketAnswersASync(t *testing.T) {
 func TestControlSocketStopsWithARequestUnderWay(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	path := filepath.Join(t.TempDir(), "control.sock")
-	entered, ended := make(chan struct{}), &atomic.Bool{}
-	stop, err := Serve(path, fakeSync{hang: true, entered: entered, ended: ended}, nil, log)
+	entered := make(chan struct{})
+	stop, err := Serve(path, fakeSync{hang: true, entered: entered}, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,12 +102,8 @@ func TestControlSocketStopsWithARequestUnderWay(t *testing.T) {
 		line, _ := ask(path, "sync", 0)
 		got <- line
 	}()
-
 	<-entered
 	stop()
-	if !ended.Load() {
-		t.Fatal("the stop returned before the sync under way did")
-	}
 	if line := <-got; !strings.HasPrefix(line, "error ") {
 		t.Fatalf("a sync that the stop called off answered %q, want an error", line)
 	}
@@ -121,6 +112,45 @@ func TestControlSocketStopsWithARequestUnderWay(t *testing.T) {
 		t.Fatalf("a second run cannot listen where the first did: %v", err)
 	}
 	again()
+}
+
+func TestTheStopOfTheSocketWaitsForTheSyncUnderWay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ln := pipenet.Listen()
+		entered, hold := make(chan struct{}), make(chan struct{})
+		stop := server{requestWait: requestWait}.serveOn(ln, fakeSync{hang: true, entered: entered, hold: hold}, nil,
+			slog.New(slog.DiscardHandler))
+		got := make(chan string, 1)
+		go func() {
+			conn, err := ln.Dial(t.Context(), "", "")
+			if err != nil {
+				got <- err.Error()
+				return
+			}
+			defer conn.Close()
+			line, _ := converse(conn, "sync", 0)
+			got <- line
+		}()
+		<-entered
+		stopped := make(chan struct{})
+		go func() {
+			stop()
+			close(stopped)
+		}()
+
+		synctest.Wait()
+		select {
+		case <-stopped:
+			t.Fatal("the stop returned before the sync under way did")
+		default:
+		}
+		close(hold)
+		<-stopped
+		if line := <-got; !strings.HasPrefix(line, "error ") {
+			t.Fatalf("a sync that the stop called off answered %q, want an error", line)
+		}
+	})
 }
 
 func TestTheCommandReadsTheAnswerOfASync(t *testing.T) {

@@ -12,13 +12,7 @@ func (f *lookup) roomIn(parent stored.Item, levels int) error {
 	return err
 }
 
-func (f *FS) loadQuota() error {
-	files, known, err := f.limits.Load()
-	if known {
-		f.cache.SetDriveFiles(files)
-	}
-	return err
-}
+func (f *FS) loadQuota() error { return f.limits.Load() }
 
 func (f *nodes) StatFs() (total, free int64) { return f.limits.StatFs() }
 

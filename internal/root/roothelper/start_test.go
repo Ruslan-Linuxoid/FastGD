@@ -1,15 +1,18 @@
 package roothelper
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
-	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/volume"
 )
 
 const (
@@ -31,17 +34,14 @@ func TestStandIn(t *testing.T) {
 		os.Exit(1)
 	case roleHelper:
 
-		file := os.Getenv(pidFileEnv)
-		if err := os.WriteFile(file+".tmp", []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(file+".tmp", file); err != nil {
+		if err := os.WriteFile(os.Getenv(pidFileEnv), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		dir := filepath.Dir(os.Getenv(pidFileEnv))
 		_ = RunHelper(slog.New(slog.NewTextHandler(os.Stderr, nil)), dir, os.Getuid(), os.Getgid(),
-			filepath.Join(dir, "places.json"), [2]uint32{0o644, 0o755}, nil,
-			os.NewFile(HelperFD, "daemon"), os.NewFile(CopyFD, "copies"), os.NewFile(WatchFD, "watches"))
+			[2]int{os.Getuid(), os.Getgid()}, filepath.Join(dir, "places.json"), [2]uint32{0o644, 0o755}, nil,
+			os.NewFile(HelperFD, "daemon"), os.NewFile(CopyFD, "copies"), os.NewFile(WatchFD, "watches"),
+			os.NewFile(volume.FD, "volume"))
 		os.Exit(0)
 	}
 }
@@ -49,35 +49,47 @@ func TestStandIn(t *testing.T) {
 func TestTheHelperEndsWithADaemonWhoseStartFails(t *testing.T) {
 	t.Parallel()
 	pidFile := filepath.Join(t.TempDir(), "helper.pid")
+	if err := unix.Mkfifo(pidFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	daemon := exec.Command(os.Args[0], "-test.run=^TestStandIn$")
 	daemon.Env = append(os.Environ(), roleEnv+"="+roleDaemon, pidFileEnv+"="+pidFile)
 	if err := daemon.Run(); err == nil {
 		t.Fatal("the stand-in of the daemon did not fail its start")
 	}
-	pid := 0
-	for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
-		if data, err := os.ReadFile(pidFile); err == nil {
-			pid, _ = strconv.Atoi(string(data))
-		}
-		if pid == 0 && time.Now().After(deadline) {
-			t.Fatal("scenario not built: the helper did not start")
-		}
+
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(data))
+	if err != nil {
+		t.Fatalf("scenario not built: the helper wrote %q for its pid", data)
 	}
 
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	for deadline := time.Now().Add(10 * time.Second); running(pid); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the helper %d outlives the daemon that started it", pid)
-		}
-	}
+	ended(t, pid)
 }
 
-func running(pid int) bool {
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return false
+func ended(t *testing.T, pid int) {
+	t.Helper()
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return
 	}
-
-	_, after, _ := strings.Cut(string(stat), ") ")
-	return !strings.HasPrefix(after, "Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	for {
+		_, err := unix.Poll(fds, -1)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 }

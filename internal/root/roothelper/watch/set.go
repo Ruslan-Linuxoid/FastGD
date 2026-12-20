@@ -1,16 +1,9 @@
 package watch
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
 	"slices"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/Ruslan-Linuxoid/FastGD/internal/root/roothelper/mountcheck"
 )
 
 func (w *watcher) set(host Host, roots []Root) {
@@ -64,24 +57,4 @@ func (w *watcher) drop(name string) {
 	delete(w.counts, name)
 	delete(w.told, name)
 	delete(w.held, name)
-}
-
-func Serve(host Host, paths mountcheck.Paths, conn io.ReadWriter, log *slog.Logger) error {
-	w, stop, err := newWatcher(host, conn, openMountTable(), paths, log)
-	if err != nil {
-		return err
-	}
-	defer stop()
-	dec := json.NewDecoder(conn)
-	for {
-		var req Request
-		err := dec.Decode(&req)
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("a request of the daemon: %w", err)
-		}
-		w.set(host, req.Roots)
-	}
 }

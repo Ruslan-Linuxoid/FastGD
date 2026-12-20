@@ -14,7 +14,7 @@ func (p *Policy) Switch(ctx context.Context, drive drive, id string, on bool) er
 	if p.ownApp {
 		return errOwnApp
 	}
-	if p.key == nil {
+	if p.key.Load() == nil {
 
 		return fmt.Errorf("%w: %w", errSealNoKey, p.keyErr)
 	}

@@ -39,7 +39,7 @@ func TestPrintStatus(t *testing.T) {
 		"2, 3.0 MiB", `lost & found: 4 in "Lost and Found (FastGD)"`, "1.0 GiB of 50.0 GiB", "15s ago",
 		"Docs/stuck.txt",
 		"sign-in:      refused since " + now.Add(-3*time.Minute).Format(time.DateTime) +
-			": run fastgd auth; changes made here wait",
+			": run fastgd; changes made here wait",
 		"undone:       " + now.Add(-time.Hour).Format(time.DateTime) + ", Drive did not take Docs/bad.txt: 400 invalid",
 		"attempt 3", "503 backend",
 		"downloaded:   1.5 GiB in 24 h, 0.2% of the project's free 931.3 GiB",
@@ -91,14 +91,21 @@ func TestSyncPrintsNamesWithoutControlCharacters(t *testing.T) {
 func TestStatusShowsTheLimitTheCacheEvictsBy(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
 	var b bytes.Buffer
-	printStatus(&b, daemon.Status{CacheLimit: 1 << 30, CacheLimitBy: "drive"}, 0, 0, 10<<30, now)
-	if want := "cache:        0 B of 1.0 GiB, set by the files in Drive"; !strings.Contains(b.String(), want) {
+	printStatus(&b, daemon.Status{CacheLimit: 1 << 30, CacheLimitBy: "disk"}, 0, 0, 10<<30, now)
+	want := "cache:        0 B of 1.0 GiB, set by the room on the disk of the cache"
+	if !strings.Contains(b.String(), want) {
 		t.Errorf("status does not show %q:\n%s", want, b.String())
 	}
 	b.Reset()
 	printStatus(&b, daemon.Status{}, 0, 0, 10<<30, now)
-	if want := "cache:        0 B of 10.0 GiB, set by cache_size"; !strings.Contains(b.String(), want) {
+	want = "cache:        0 B of 10.0 GiB, set by cache_size"
+	if !strings.Contains(b.String(), want) {
 		t.Errorf("status does not show %q:\n%s", want, b.String())
+	}
+	b.Reset()
+	printStatus(&b, daemon.Status{}, 0, 0, 0, now)
+	if want := "cache:        0 B, its limit not worked out yet"; !strings.Contains(b.String(), want) {
+		t.Errorf("status without cache_size does not show %q:\n%s", want, b.String())
 	}
 }
 

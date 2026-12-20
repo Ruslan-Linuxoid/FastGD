@@ -96,7 +96,7 @@ func restoreFrom(t *testing.T, from string, p recovery.Restorer) {
 	if err := store.SetState(statekeys.RestoreFrom, from); err != nil {
 		t.Fatal(err)
 	}
-	if err := recovery.Restore(store, p, clock.Real{}, slog.New(slog.DiscardHandler)); err != nil {
+	if err := recovery.Restore(store, p, clock.NewFake(time.Unix(0, 0)), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	if _, pending, err := store.GetState(statekeys.RestoreFrom); err != nil || pending {
@@ -125,7 +125,7 @@ func restoreInto(t *testing.T, from string, now ...stored.Item) *port {
 		t.Fatal(err)
 	}
 	p := &port{}
-	if err := recovery.Restore(store, p, clock.Real{}, slog.New(slog.DiscardHandler)); err != nil {
+	if err := recovery.Restore(store, p, clock.NewFake(time.Unix(0, 0)), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	return p

@@ -156,5 +156,5 @@ func revisionNotFound(w http.ResponseWriter, r *http.Request, there bool) {
 		notFound(w, r.PathValue("id"))
 		return
 	}
-	writeError(w, http.StatusNotFound, "notFound", "Revision not found: "+r.PathValue("rev"))
+	writeError(w, http.StatusNotFound, "notFound", "Revision not found: "+r.PathValue("rev")+".")
 }

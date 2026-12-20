@@ -20,7 +20,8 @@ func tally(q database.DB) (dirtyFiles int, dirtyBytes int64, lostFiles int, err 
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("status: %w", err)
 	}
-	err = q.QueryRow(`SELECT count(*) FROM items WHERE lost = 1 AND kind = ? AND trashed = 0 AND note_for = 0`,
+	err = q.QueryRow(`SELECT count(*) FROM items
+		WHERE lost = 1 AND kind = CAST(? AS INTEGER) AND trashed = 0 AND note_for = 0`,
 		drivekinds.KindFile).Scan(&lostFiles)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("status: %w", err)
